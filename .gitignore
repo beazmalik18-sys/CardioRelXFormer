@@ -1,0 +1,9 @@
+workdir/
+data/
+*.pth
+*.pt
+*.npy
+*.npz
+*.mat
+__pycache__/
+.ipynb_checkpoints/
