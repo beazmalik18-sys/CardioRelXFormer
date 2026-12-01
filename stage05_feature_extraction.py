@@ -1,13 +1,22 @@
 """
-STAGE 5: MULTI-DOMAIN FEATURE EXTRACTION
-Features are computed on the VMD-reconstructed signal (sum of the K IMFs):
-  Temporal      : mean, rms, std, energy, peak-to-peak, RR mean / std (ms)
-  Statistical   : skewness, kurtosis, variance
-  Frequency     : dominant frequency, spectral centroid, bandwidth, entropy (Welch PSD)
-  Time-frequency: wavelet sub-band energies (db4, level 4), total energy, wavelet entropy
-  Nonlinear     : permutation entropy, sample entropy, Hjorth mobility & complexity,
-                  Higuchi fractal dimension
-Input     : Stage 3 (R-peaks) + Stage 4 (VMD modes) + Stage 2 labels
+STAGE 5: MULTI-DOMAIN FEATURE EXTRACTION (paper Section 4.5, Eq. 9-11)
+
+As in the paper, descriptors are derived from each segmented beat H_i and from each of its
+K = 5 VMD intrinsic mode functions (Stage 4); every descriptor is obtained per beat and then
+averaged across the beats of the record.
+
+  F_i^TS (Eq. 9)  : mean, RMS, standard deviation, energy, peak-to-peak amplitude, RR interval,
+                    skewness, kurtosis, variance
+  F_i^FT (Eq. 10) : power spectral density (total power), dominant frequency, spectral centroid,
+                    spectral bandwidth, spectral entropy, wavelet energy, wavelet entropy
+  F_i^NL          : permutation entropy, sample entropy, fractal dimension (Higuchi),
+                    Hjorth mobility, Hjorth complexity
+  F_i    (Eq. 11) : [F_i^TS, F_i^FT, F_i^NL]
+
+Columns: beat_<descriptor> (the beat H_i), imf1_<descriptor> ... imf5_<descriptor> (its IMFs) and
+rr_ms (RR interval, a beat-level timing measure shared by the beat and its modes).
+
+Input     : Stage 4 beats, beat IMFs and RR intervals + Stage 2 labels
 Output    : workdir/stage05/ECG_Stage5_Features.csv  (one row per record, with label)
             workdir/stage05/figures/fig05..fig09_*.png
 """
@@ -22,7 +31,7 @@ import pywt
 from joblib import Parallel, delayed
 from scipy import stats, signal as sg
 
-from ecg_pipeline.common import stage_dir, fig_dir, load_stage2, unpack_ragged
+from ecg_pipeline.common import stage_dir, fig_dir, load_stage2
 
 WAVELET_NAME, WAVELET_LEVEL = "db4", 4
 PE_ORDER, PE_DELAY = 3, 1
@@ -31,13 +40,6 @@ HIGUCHI_KMAX = 10
 
 
 # ---------------- feature functions ----------------
-def rr_stats(r_peaks, fs):
-    if len(r_peaks) < 2:
-        return np.nan, np.nan
-    rr = np.diff(r_peaks) / fs * 1000.0
-    return float(rr.mean()), float(rr.std())
-
-
 def psd(x, fs):
     return sg.welch(x, fs=fs, nperseg=min(len(x), 256))
 
@@ -54,17 +56,20 @@ def spectral(freqs, p):
     return dom, cen, bw, ent
 
 
-def wavelet_feats(x):
+def wavelet_subbands(x):
+    """Energy of each db4 sub-band [A_L, D_L, ..., D_1]."""
     lvl = max(1, min(WAVELET_LEVEL, pywt.dwt_max_level(len(x), pywt.Wavelet(WAVELET_NAME).dec_len)))
-    coeffs = pywt.wavedec(x, WAVELET_NAME, level=lvl)        # [cA_n, cD_n, ..., cD1]
-    e = np.array([np.sum(c ** 2) for c in coeffs])
+    coeffs = pywt.wavedec(x, WAVELET_NAME, level=lvl)
+    names = ["A"] + [f"D{lvl - i}" for i in range(lvl)]
+    return names, np.array([np.sum(c ** 2) for c in coeffs])
+
+
+def wavelet_feats(x):
+    """Wavelet energy and wavelet (Shannon) entropy of the relative sub-band energies."""
+    _, e = wavelet_subbands(x)
     tot = e.sum() + 1e-12
     rel = e / tot; rel = rel[rel > 0]
-    feats = {("wavelet_energy_A" if i == 0 else f"wavelet_energy_L{lvl - i + 1}"): float(v)
-             for i, v in enumerate(e)}
-    feats["wavelet_total_energy"] = float(tot)
-    feats["wavelet_entropy"] = float(-(rel * np.log2(rel)).sum())
-    return feats
+    return float(tot), float(-(rel * np.log2(rel)).sum())
 
 
 def permutation_entropy(x, order=PE_ORDER, delay=PE_DELAY):
@@ -123,30 +128,52 @@ def higuchi_fd(x, kmax=HIGUCHI_KMAX):
     return float(np.polyfit(np.log(1.0 / k), np.log(Lk), 1)[0])
 
 
-def extract(x, r_peaks, fs):
-    x = np.nan_to_num(x.astype(float))
+DESCRIPTORS = ["mean", "rms", "std", "energy", "p2p", "skewness", "kurtosis", "variance",
+               "psd_power", "dominant_freq", "spectral_centroid", "spectral_bandwidth",
+               "spectral_entropy", "wavelet_energy", "wavelet_entropy",
+               "permutation_entropy", "sample_entropy", "fractal_dimension",
+               "hjorth_mobility", "hjorth_complexity"]
+
+
+def describe(x, fs):
+    """All signal descriptors of Eq. 9-11 (except RR) for one beat or one IMF."""
+    x = np.nan_to_num(np.asarray(x, dtype=float))
     f = {"mean": float(x.mean()), "rms": float(np.sqrt((x ** 2).mean())), "std": float(x.std()),
-         "energy": float((x ** 2).sum()), "p2p": float(x.max() - x.min())}
-    f["rr_mean_ms"], f["rr_std_ms"] = rr_stats(r_peaks, fs)
-    f["skewness"] = float(stats.skew(x)); f["kurtosis"] = float(stats.kurtosis(x))
-    f["variance"] = float(x.var())
+         "energy": float((x ** 2).sum()), "p2p": float(x.max() - x.min()),
+         "skewness": float(stats.skew(x)), "kurtosis": float(stats.kurtosis(x)),
+         "variance": float(x.var())}
     freqs, p = psd(x, fs)
+    f["psd_power"] = float(np.trapezoid(p, freqs) if hasattr(np, "trapezoid") else np.trapz(p, freqs))
     f["dominant_freq"], f["spectral_centroid"], f["spectral_bandwidth"], f["spectral_entropy"] = spectral(freqs, p)
-    f.update(wavelet_feats(x))
+    f["wavelet_energy"], f["wavelet_entropy"] = wavelet_feats(x)
     f["permutation_entropy"] = permutation_entropy(x)
     f["sample_entropy"] = sample_entropy(x)
+    f["fractal_dimension"] = higuchi_fd(x)
     f["hjorth_mobility"], f["hjorth_complexity"] = hjorth(x)
-    f["higuchi_fd"] = higuchi_fd(x)
     return f
 
 
-FEATURE_GROUPS = {
-    "Temporal": ["mean", "rms", "std", "energy", "p2p", "rr_mean_ms", "rr_std_ms"],
-    "Statistical": ["skewness", "kurtosis", "variance"],
-    "Frequency": ["dominant_freq", "spectral_centroid", "spectral_bandwidth", "spectral_entropy"],
-    "Wavelet": ["wavelet_energy_A", "wavelet_energy_L4", "wavelet_energy_L3", "wavelet_energy_L2",
-                "wavelet_energy_L1", "wavelet_total_energy", "wavelet_entropy"],
-    "Nonlinear": ["permutation_entropy", "sample_entropy", "hjorth_mobility", "hjorth_complexity", "higuchi_fd"],
+def extract_record(beats, modes, rr_ms, fs):
+    """Descriptors of every beat and of each of its IMFs, averaged across beats (Section 4.5)."""
+    sources = {"beat": beats}
+    for k in range(modes.shape[1]):
+        sources[f"imf{k + 1}"] = modes[:, k]
+    out = {"rr_ms": float(np.nanmean(rr_ms)) if np.isfinite(rr_ms).any() else np.nan}
+    for name, sig in sources.items():
+        per_beat = pd.DataFrame([describe(b, fs) for b in sig])
+        for d, v in per_beat.mean(skipna=True).items():
+            out[f"{name}_{d}"] = float(v)
+    return out
+
+
+FEATURE_GROUPS = {     # beat-level descriptors shown in Figs. 5-9
+    "Temporal": ["beat_mean", "beat_rms", "beat_std", "beat_energy", "beat_p2p", "rr_ms"],
+    "Statistical": ["beat_skewness", "beat_kurtosis", "beat_variance"],
+    "Frequency": ["beat_psd_power", "beat_dominant_freq", "beat_spectral_centroid",
+                  "beat_spectral_bandwidth", "beat_spectral_entropy"],
+    "Wavelet": ["beat_wavelet_energy", "beat_wavelet_entropy"],
+    "Nonlinear": ["beat_permutation_entropy", "beat_sample_entropy", "beat_fractal_dimension",
+                  "beat_hjorth_mobility", "beat_hjorth_complexity"],
 }
 
 
@@ -183,7 +210,7 @@ def make_figures(df, sample_x, fs):
     ax.set_title("Temporal feature distributions", fontweight="bold")
     freqs, p = psd(sample_x, fs)
     ax2.plot(freqs, p, color="#C44E52"); ax2.set_xlabel("Frequency (Hz)"); ax2.set_ylabel("Power")
-    ax2.set_title("Power spectral density (sample record)", fontweight="bold"); ax2.grid(alpha=0.3)
+    ax2.set_title("Power spectral density (sample beat)", fontweight="bold"); ax2.grid(alpha=0.3)
     plt.tight_layout(); plt.savefig(os.path.join(fd, "fig05_temporal_features.png"), dpi=200); plt.close()
 
     # Fig 6 - statistical: overlaid KDE
@@ -209,18 +236,16 @@ def make_figures(df, sample_x, fs):
     ax.set_title("Frequency-domain features (parallel coordinates)", fontweight="bold")
     plt.tight_layout(); plt.savefig(os.path.join(fd, "fig07_frequency_features.png"), dpi=200); plt.close()
 
-    # Fig 8 - wavelet: summary + sub-band energy of sample record
-    wf = wavelet_feats(sample_x)
-    keys = [k for k in wf if k.startswith("wavelet_energy_")]
+    # Fig 8 - wavelet: summary + sub-band energy of sample beat
+    names, e = wavelet_subbands(sample_x)
     fig, axes = plt.subplots(1, 3, figsize=(15, 4.5))
-    for ax, c, col in zip(axes[:2], ["wavelet_entropy", "wavelet_total_energy"], ["#2a78d6", "#eb6834"]):
+    for ax, c, col in zip(axes[:2], ["beat_wavelet_entropy", "beat_wavelet_energy"], ["#2a78d6", "#eb6834"]):
         v = np.sort(df[c].dropna().values)
         ax.plot(v, color=col); ax.fill_between(range(len(v)), v, v.min(), color=col, alpha=0.12)
         ax.set_title(f"{c}\nmean {v.mean():.3g} ± {v.std():.3g}", fontweight="bold")
         ax.set_xlabel("records (sorted)"); ax.grid(alpha=0.3)
-    axes[2].bar(keys, [wf[k] for k in keys], color="#64B5CD")
-    axes[2].set_title("Wavelet sub-band energy (sample record)", fontweight="bold")
-    axes[2].tick_params(axis="x", rotation=45)
+    axes[2].bar(names, e, color="#64B5CD")
+    axes[2].set_title("Wavelet sub-band energy (sample beat)", fontweight="bold")
     plt.tight_layout(); plt.savefig(os.path.join(fd, "fig08_wavelet_features.png"), dpi=200); plt.close()
 
     # Fig 9 - nonlinear: radial bars + Hjorth scatter
@@ -237,15 +262,15 @@ def make_figures(df, sample_x, fs):
     ax.set_xticks(ang); ax.set_xticklabels(cols, fontsize=9); ax.set_yticklabels([]); ax.set_ylim(0, 1.15)
     ax.set_title("Nonlinear feature magnitudes (normalized mean)", fontweight="bold", pad=20)
     ax2 = fig.add_subplot(1, 2, 2)
-    ax2.scatter(df["hjorth_mobility"], df["hjorth_complexity"], s=8, alpha=0.3, color="purple")
+    ax2.scatter(df["beat_hjorth_mobility"], df["beat_hjorth_complexity"], s=8, alpha=0.3, color="purple")
     ax2.set_xlabel("Hjorth mobility"); ax2.set_ylabel("Hjorth complexity")
     ax2.set_title("Hjorth mobility vs complexity", fontweight="bold"); ax2.grid(alpha=0.3)
     plt.tight_layout(); plt.savefig(os.path.join(fd, "fig09_nonlinear_features.png"), dpi=200); plt.close()
 
 
-def _one(i, modes, r_peaks, fs):
+def _one(i, beats, modes, rr_ms, fs):
     try:
-        return i, extract(modes.sum(0), r_peaks, fs), None
+        return i, extract_record(beats, modes, rr_ms, fs), None
     except Exception as e:
         return i, None, str(e)
 
@@ -255,30 +280,34 @@ def main():
     ap.add_argument("--n_jobs", type=int, default=-1)
     args = ap.parse_args()
 
-    print("===== STAGE 5: FEATURE EXTRACTION =====")
+    print("===== STAGE 5: BEAT-LEVEL MULTI-DOMAIN FEATURE EXTRACTION =====")
     labels = load_stage2(in_memory=False)["labels"]
-    st3 = np.load(os.path.join(stage_dir(3), "ECG_Stage3_Output.npz"))
-    peaks = unpack_ragged(st3["r_peaks"], st3["r_offsets"])
-    modes = np.load(os.path.join(stage_dir(4), "vmd_modes.npy"), mmap_mode="r")
-    meta4 = np.load(os.path.join(stage_dir(4), "vmd_meta.npz"))
-    valid, fs = meta4["valid"], meta4["fs"]
+    d4 = stage_dir(4)
+    bi = np.load(os.path.join(d4, "beat_index.npz"))
+    meta4 = np.load(os.path.join(d4, "vmd_meta.npz"))
+    beats = np.load(os.path.join(d4, "beat_signals.npy"), mmap_mode="r")
+    modes = np.load(os.path.join(d4, "beat_modes.npy"), mmap_mode="r")
+    off, rr, fs, valid = bi["offsets"], bi["rr_ms"], bi["fs"], meta4["valid"]
     n = len(valid)
 
     t0 = time.time()
     res = Parallel(n_jobs=args.n_jobs, batch_size=16)(
-        delayed(_one)(i, np.array(modes[i]), peaks[i], float(fs[i])) for i in range(n) if valid[i])
+        delayed(_one)(i, np.array(beats[off[i]:off[i + 1]]), np.array(modes[off[i]:off[i + 1]]),
+                      rr[off[i]:off[i + 1]], float(fs[i]))
+        for i in range(n) if valid[i])
     rows = {i: f for i, f, e in res if f is not None}
     for i, _, e in res:
         if e:
             print(f"  [warning] record {i}: {e}")
-    df = pd.DataFrame([{"record_idx": i, "label": labels[i], "n_beats": int(st3["n_beats"][i]),
+    df = pd.DataFrame([{"record_idx": i, "label": labels[i], "n_beats": int(off[i + 1] - off[i]),
                         **rows.get(i, {})} for i in range(n)])
     out = stage_dir(5)
     df.to_csv(os.path.join(out, "ECG_Stage5_Features.csv"), index=False)
-    print(f"{len(rows)}/{n} records -> {df.shape[1] - 3} features ({time.time() - t0:.0f} s)")
+    print(f"{len(rows)}/{n} records -> {df.shape[1] - 3} features "
+          f"(20 descriptors x [beat + 5 IMFs] + RR; {time.time() - t0:.0f} s)")
 
     i0 = int(np.argmax(valid))
-    make_figures(df, np.array(modes[i0]).sum(0).astype(float), float(fs[i0]))
+    make_figures(df, np.array(beats[off[i0]]).astype(float), float(fs[i0]))
     print(f"Stage 5 complete -> {out}")
 
 

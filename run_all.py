@@ -41,8 +41,6 @@ def main():
     ap.add_argument("--to_stage", type=int, default=11)
     ap.add_argument("--dataset", choices=["ptbxl", "chapman"], default="ptbxl")
     ap.add_argument("--data_dir", "--ptbxl_dir", dest="data_dir", help="needed for Stage 1")
-    ap.add_argument("--model", default="cardiorelxformer",
-                    choices=["cardiorelxformer", "cnn_transformer", "ecgfounder"])
     ap.add_argument("--epochs", type=int, default=None)
     ap.add_argument("--ablation", action="store_true", help="also run ablation_study.py at the end")
     args = ap.parse_args()
@@ -56,7 +54,7 @@ def main():
                 sys.exit("Stage 1 needs --data_dir (or set ECG_STAGE2_FILE and use --from_stage 3)")
             cmd += ["--dataset", args.dataset, "--data_dir", args.data_dir]
         if s == 8:
-            cmd += ["--model", args.model] + (["--epochs", str(args.epochs)] if args.epochs else [])
+            cmd += ["--epochs", str(args.epochs)] if args.epochs else []
         print(f"\n######## Stage {s}: {STAGES[s]} ########", flush=True)
         t0 = time.time()
         subprocess.run(cmd, check=True, cwd=here)

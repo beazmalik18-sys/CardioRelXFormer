@@ -1,5 +1,5 @@
 """
-STAGE 9: EXPLAINABLE AI - SHAP (paper Section 4.9, Eq. 19-20)
+STAGE 9: EXPLAINABLE AI - SHAP (paper Section 4.9, Eq. 19-20, Fig. 13)
 shap.GradientExplainer (expected gradients) on the trained Stage 8 model.
 Background = random training records; explained = class-balanced sample of test records.
 
@@ -115,10 +115,17 @@ def main():
         grouped_bars(feat_tbl, "feature", "Global ECG feature importance", "Class-wise ECG feature importance",
                      os.path.join(fig_dir(9), "fig13c_feature_importance.png"))
 
-    # individual explanation: most confident explained record
+    # individual explanation (Fig. 13): the most confident correctly predicted NORM record
+    # (falls back to the most confident explained record if there is none)
     with torch.no_grad():
         prob = torch.softmax(model(t(X, ex), t(F, ex) if F is not None else None), 1).cpu().numpy()
-    b = int(prob.max(1).argmax()); pc = int(prob[b].argmax()); tc = int(y[ex[b]])
+    conf = prob.max(1).copy()
+    if "NORM" in classes:
+        k = classes.index("NORM")
+        norm_ok = (prob.argmax(1) == k) & (y[ex] == k)
+        if norm_ok.any():
+            conf[~norm_ok] = -1
+    b = int(conf.argmax()); pc = int(prob[b].argmax()); tc = int(y[ex[b]])
     s = sv_x[pc, b][:12]; sig = X[ex[b]][:12]
     lead = int(np.abs(s).mean(1).argmax())
     fs = float(inp["meta"]["fs"][ex[b]]); tt = np.arange(sig.shape[1]) / fs

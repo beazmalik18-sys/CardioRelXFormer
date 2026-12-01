@@ -14,4 +14,3 @@ vmdpy
 torch>=2.0
 torch_geometric>=2.4
 shap>=0.44
-huggingface_hub
