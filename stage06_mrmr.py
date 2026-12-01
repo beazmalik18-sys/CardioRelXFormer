@@ -5,11 +5,13 @@ Greedy selection of K = 15 features maximising  relevance - mean redundancy.
   --method mi      (default; paper Eq. 12-14)
         relevance  = I(f; C)      mutual information between feature and class label
         redundancy = mean I(f; s) mutual information with already-selected features
-  --method legacy  (the unsupervised variant from the original Colab notebook)
+  --method legacy  (unsupervised variant, no class labels)
         relevance  = min-max scaled variance of the z-scored feature
         redundancy = mean |Pearson correlation| with already-selected features
         NOTE: after z-scoring every variance is 1, so this relevance is ~0 for all
         features and the selection is driven by redundancy only. Kept for reference.
+
+Only the training split (workdir/split.npz, shared with Stage 8) is used to rank features.
 
 Input  : workdir/stage05/ECG_Stage5_Features.csv
 Output : workdir/stage06/ECG_Stage6_Selected_Features.csv  (record_idx, label, 15 features)
@@ -24,6 +26,7 @@ import pandas as pd
 from sklearn.feature_selection import mutual_info_classif, mutual_info_regression
 
 from ecg_pipeline.common import stage_dir, fig_dir, SEED
+from ecg_pipeline.data import get_split
 
 EXCLUDE = ["record_idx", "label", "n_beats"]
 
@@ -68,7 +71,10 @@ def main():
     print(f"===== STAGE 6: FEATURE SELECTION (mRMR, method={args.method}) =====")
     df = pd.read_csv(os.path.join(stage_dir(5), "ECG_Stage5_Features.csv"))
     feats = [c for c in df.columns if c not in EXCLUDE]
-    clean = df.dropna(subset=feats)
+    # selection uses the TRAINING records only (same split as Stage 8), so no test labels leak in
+    _, _, train_idx, _, _ = get_split()
+    clean = df[df["record_idx"].isin(train_idx)].dropna(subset=feats)
+    print(f"Selecting on {len(clean)} training records")
     X = clean[feats]
     # drop constant columns (they carry no information)
     X = X.loc[:, X.std() > 0]

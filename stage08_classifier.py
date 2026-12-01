@@ -1,156 +1,85 @@
 """
-STAGE 8: DEEP CLASSIFICATION
-Trains the 5-class classifier on the 12-lead ECG (Stage 2 signals, per-record z-score).
+STAGE 8: DEEP FEATURE CLASSIFICATION - CardioRelXFormer (paper Section 3.8)
 
-  --model ecgfounder       (default - the configuration that produced the reported
-                            PTB-XL results) Net1D backbone initialised from the public
-                            ECGFounder 12-lead checkpoint and fully fine-tuned.
-  --model cnn_transformer  CNN front-end + 4-layer Transformer encoder, trained from scratch.
+Default model "cardiorelxformer" combines both representations of each record:
+  * signal branch  : 12-lead DWT-enhanced ECG + 5 VMD IMFs (17 channels) -> 4 CNN blocks
+                     -> local morphology tokens (Eq. 17)
+  * feature branch : the 15 mRMR features (Stage 6) on the feature graph (Stage 7) -> 2 GAT
+                     layers -> one graph-enhanced token per feature (Eq. 15-16)
+  * fusion         : [CLS] + signal tokens + feature tokens -> 4-layer Transformer encoder
+                     (Eq. 18) -> CLS -> Softmax over NORM / MI / STTC / CD / HYP (Eq. 21-22)
 
-Split   : stratified 70 / 15 / 15 (train / val / test), seed 42; indices are saved so
-          Stages 9-11 evaluate exactly the same test set.
-Loss    : cross-entropy with 'balanced' class weights (capped at 10) for class imbalance.
-Output  : workdir/stage08/best_model.pt, last_epoch.pt, split.npz, history.csv, run_config.json
-          workdir/stage08/figures/fig12_training_curves.png
+Other models (baselines / comparison):
+  --model cnn_transformer   signal branch + Transformer only (no GAT features)
+  --model ecgfounder        pretrained ECGFounder Net1D backbone, fine-tuned on the signal
+
+Split  : stratified 70 / 15 / 15 (seed 42), stored in workdir/split.npz and shared by Stages 6-11.
+Loss   : cross-entropy with 'balanced' class weights (capped at 10) against class imbalance.
+Output : workdir/stage08/best_model.pt, history.csv, run_config.json
+         workdir/stage08/figures/fig12_training_curves.png
 """
 import argparse
 import os
 
 import numpy as np
-import pandas as pd
 import torch
-import torch.nn as nn
-from sklearn.metrics import f1_score, classification_report
-from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import LabelEncoder
-from sklearn.utils.class_weight import compute_class_weight
-from torch.utils.data import Dataset, DataLoader
+from sklearn.metrics import classification_report
 
-from ecg_pipeline.common import stage_dir, fig_dir, load_stage2, zscore_records, set_seed, save_json, SEED
-from ecg_pipeline.models import build_classifier, get_ecgfounder_checkpoint
-
-
-class ECGDataset(Dataset):
-    """Indexes into one shared array, so the data are not copied per split."""
-    def __init__(self, signals, labels, idx):
-        self.x, self.y, self.idx = signals, labels, idx
-
-    def __len__(self):
-        return len(self.idx)
-
-    def __getitem__(self, k):
-        i = self.idx[k]
-        return torch.from_numpy(self.x[i]), int(self.y[i])
-
-
-def prepare_data():
-    """Load signals, encode labels and create (or reload) the fixed split."""
-    data = load_stage2()
-    X = zscore_records(data["signals"].astype(np.float32))
-    split_path = os.path.join(stage_dir(8), "split.npz")
-    if os.path.exists(split_path):
-        s = np.load(split_path, allow_pickle=False)
-        classes = [str(c) for c in s["classes"]]
-        y = np.array([classes.index(l) for l in data["labels"]])
-        return X, y, classes, s["train"], s["val"], s["test"], data
-    le = LabelEncoder(); y = le.fit_transform(data["labels"])
-    idx = np.arange(len(y))
-    tr, tmp = train_test_split(idx, test_size=0.30, stratify=y, random_state=SEED)
-    va, te = train_test_split(tmp, test_size=0.50, stratify=y[tmp], random_state=SEED)
-    np.savez(split_path, train=tr, val=va, test=te, classes=le.classes_.astype(str))
-    return X, y, [str(c) for c in le.classes_], tr, va, te, data
-
-
-def load_trained_model(device):
-    """Rebuild the Stage 8 model and load best_model.pt (used by Stages 9-11)."""
-    cfg_path = os.path.join(stage_dir(8), "run_config.json")
-    import json
-    cfg = json.load(open(cfg_path))
-    model = build_classifier(cfg["model"], cfg["n_classes"])
-    model.load_state_dict(torch.load(os.path.join(stage_dir(8), "best_model.pt"), map_location=device))
-    return model.to(device).eval(), cfg
+from ecg_pipeline.common import stage_dir, fig_dir, set_seed, save_json, SEED
+from ecg_pipeline.data import load_classifier_inputs
+from ecg_pipeline.models import build_classifier, get_ecgfounder_checkpoint, MODEL_NAMES
+from ecg_pipeline.train import train_model, predict_probs, device
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", choices=["ecgfounder", "cnn_transformer"], default="ecgfounder")
-    ap.add_argument("--epochs", type=int, default=15)
-    ap.add_argument("--lr", type=float, default=None, help="default 1e-4 (ecgfounder) / 1e-3 (cnn_transformer)")
+    ap.add_argument("--model", choices=MODEL_NAMES, default="cardiorelxformer")
+    ap.add_argument("--epochs", type=int, default=None, help="default 30 (15 for ecgfounder)")
+    ap.add_argument("--lr", type=float, default=None, help="default 1e-3 (1e-4 for ecgfounder)")
     ap.add_argument("--batch_size", type=int, default=32)
+    ap.add_argument("--no_vmd", action="store_true", help="do not add the 5 VMD IMFs (Stage 4) as input channels")
     ap.add_argument("--no_pretrained", action="store_true", help="ecgfounder without pretrained weights")
     args = ap.parse_args()
     set_seed()
-    lr = args.lr or (1e-4 if args.model == "ecgfounder" else 1e-3)
-    wd = 1e-5 if args.model == "ecgfounder" else 1e-4
+    fm = args.model == "ecgfounder"
+    epochs = args.epochs or (15 if fm else 30)
+    lr = args.lr or (1e-4 if fm else 1e-3)
+    wd = 1e-5 if fm else 1e-4
+    use_features = args.model == "cardiorelxformer"
+    use_vmd = not args.no_vmd and not fm
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"===== STAGE 8: CLASSIFIER ({args.model}) on {device} =====")
-    if device.type == "cpu":
-        print("WARNING: no GPU found - training will be very slow (Colab: Runtime > Change runtime type > GPU).")
+    dev = device()
+    print(f"===== STAGE 8: CLASSIFIER ({args.model}) on {dev} =====")
+    if dev.type == "cpu":
+        print("WARNING: no GPU found - training will be slow (Colab: Runtime > Change runtime type > GPU).")
 
-    X, y, classes, tr, va, te, _ = prepare_data()
-    n_classes = len(classes)
+    inp = load_classifier_inputs("dwt", use_vmd, use_features)
+    classes, y = inp["classes"], inp["y"]
     print("Classes:", dict(enumerate(classes)))
-    for name, ix in [("train", tr), ("val", va), ("test", te)]:
-        print(f"  {name}: {len(ix)}  " + ", ".join(f"{c}={n}" for c, n in zip(classes, np.bincount(y[ix], minlength=n_classes))))
-
-    present = np.unique(y[tr])
-    w = np.ones(n_classes)
-    w[present] = compute_class_weight("balanced", classes=present, y=y[tr])
-    weights = torch.clamp(torch.tensor(w, dtype=torch.float32), max=10.0).to(device)
-    print("Class weights:", dict(zip(classes, weights.cpu().numpy().round(2))))
+    for name in ("train", "val", "test"):
+        ix = inp[name]
+        print(f"  {name}: {len(ix)}  " + ", ".join(
+            f"{c}={k}" for c, k in zip(classes, np.bincount(y[ix], minlength=len(classes)))))
+    if use_features:
+        print(f"Feature branch: {len(inp['feature_names'])} nodes, {inp['edge_index'].shape[1]} edges")
 
     out = stage_dir(8)
-    ckpt = None
-    if args.model == "ecgfounder" and not args.no_pretrained:
-        ckpt = get_ecgfounder_checkpoint(out)
-    model = build_classifier(args.model, n_classes, ckpt).to(device)
-    save_json({"model": args.model, "n_classes": n_classes, "classes": classes, "epochs": args.epochs,
-               "lr": lr, "weight_decay": wd, "batch_size": args.batch_size, "seed": SEED,
-               "pretrained": bool(ckpt)}, os.path.join(out, "run_config.json"))
+    ckpt = get_ecgfounder_checkpoint(out) if fm and not args.no_pretrained else None
+    model = build_classifier(args.model, len(classes), in_channels=inp["X"].shape[1],
+                             edge_index=inp["edge_index"], n_feat_nodes=len(inp["feature_names"]),
+                             checkpoint=ckpt)
+    n_par = sum(p.numel() for p in model.parameters())
+    print(f"Model parameters: {n_par / 1e6:.2f} M")
+    save_json({"model": args.model, "signal_source": "dwt", "use_vmd": use_vmd,
+               "use_features": use_features, "classes": classes, "epochs": epochs, "lr": lr,
+               "weight_decay": wd, "batch_size": args.batch_size, "seed": SEED,
+               "pretrained": bool(ckpt), "parameters": n_par}, os.path.join(out, "run_config.json"))
 
-    g = torch.Generator(); g.manual_seed(SEED)
-    train_dl = DataLoader(ECGDataset(X, y, tr), batch_size=args.batch_size, shuffle=True, generator=g)
-    val_dl = DataLoader(ECGDataset(X, y, va), batch_size=args.batch_size)
+    model, h = train_model(model, inp, out, epochs, lr, wd, args.batch_size)
+    h.to_csv(os.path.join(out, "history.csv"), index=False)
 
-    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=wd)
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs)
-    crit = nn.CrossEntropyLoss(weight=weights)
-    hist, best = [], -1.0
-    for ep in range(1, args.epochs + 1):
-        model.train(); run = 0.0
-        for xb, yb in train_dl:
-            xb, yb = xb.to(device), yb.to(device)
-            opt.zero_grad(); loss = crit(model(xb), yb); loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0); opt.step()
-            run += loss.item() * len(xb)
-        sched.step()
-        model.eval(); vl, P, T = 0.0, [], []
-        with torch.no_grad():
-            for xb, yb in val_dl:
-                xb, yb = xb.to(device), yb.to(device)
-                lo = model(xb); vl += crit(lo, yb).item() * len(xb)
-                P.append(lo.argmax(1).cpu()); T.append(yb.cpu())
-        P, T = torch.cat(P).numpy(), torch.cat(T).numpy()
-        f1 = f1_score(T, P, average="macro", labels=range(n_classes), zero_division=0)
-        hist.append({"epoch": ep, "train_loss": run / len(tr), "val_loss": vl / len(va),
-                     "val_acc": float((P == T).mean()), "val_macro_f1": f1})
-        print(f"Epoch {ep:3d}/{args.epochs} | train_loss {hist[-1]['train_loss']:.4f} | "
-              f"val_loss {hist[-1]['val_loss']:.4f} | val_macro_f1 {f1:.4f}")
-        torch.save(model.state_dict(), os.path.join(out, "last_epoch.pt"))
-        if f1 > best:
-            best = f1
-            torch.save(model.state_dict(), os.path.join(out, "best_model.pt"))
-            print(f"  -> new best model (val_macro_f1={f1:.4f})")
-    h = pd.DataFrame(hist); h.to_csv(os.path.join(out, "history.csv"), index=False)
-
-    # quick test report (full evaluation is Stage 11)
-    model.load_state_dict(torch.load(os.path.join(out, "best_model.pt"), map_location=device)); model.eval()
-    P, T = [], []
-    with torch.no_grad():
-        for xb, yb in DataLoader(ECGDataset(X, y, te), batch_size=args.batch_size):
-            P.append(model(xb.to(device)).argmax(1).cpu()); T.append(yb)
-    print(classification_report(torch.cat(T), torch.cat(P), labels=range(n_classes),
+    probs = predict_probs(model, inp, inp["test"])
+    print(classification_report(y[inp["test"]], probs.argmax(1), labels=range(len(classes)),
                                 target_names=classes, digits=4, zero_division=0))
 
     import matplotlib
@@ -159,10 +88,11 @@ def main():
     fig, ax1 = plt.subplots(figsize=(9, 5))
     ax1.plot(h.epoch, h.train_loss, "o-", color="#2a78d6", label="Train loss")
     ax1.plot(h.epoch, h.val_loss, "o-", color="#eb6834", label="Val loss")
-    ax1.set_xlabel("Epoch"); ax1.set_ylabel("Loss"); ax1.legend(loc="upper left"); ax1.grid(axis="y", ls="--", alpha=0.4)
+    ax1.set_xlabel("Epoch"); ax1.set_ylabel("Loss"); ax1.legend(loc="upper left")
+    ax1.grid(axis="y", ls="--", alpha=0.4)
     ax2 = ax1.twinx(); ax2.plot(h.epoch, h.val_macro_f1, "s-", color="#1baf7a", label="Val macro F1")
     ax2.set_ylabel("Val macro F1"); ax2.legend(loc="upper right")
-    plt.title(f"Training loss and validation macro-F1 ({args.model}, {args.epochs} epochs)")
+    plt.title(f"Training loss and validation macro-F1 over {epochs} epochs")
     plt.tight_layout(); plt.savefig(os.path.join(fig_dir(8), "fig12_training_curves.png"), dpi=200); plt.close()
     print(f"Stage 8 complete -> {out}")
 

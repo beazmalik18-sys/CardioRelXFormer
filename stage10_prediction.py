@@ -15,23 +15,17 @@ import torch
 import torch.nn.functional as F
 
 from ecg_pipeline.common import stage_dir, fig_dir, LEAD_NAMES, CLASS_DISPLAY
-from stage08_classifier import prepare_data, load_trained_model
+from ecg_pipeline.train import load_stage8, predict_probs
 
 
-def predict_probs(model, X, idx, device, batch_size=64):
-    out = []
+def predict_ecg(signal, model, classes, features=None):
+    """signal: (C, 5000) z-scored ECG; features: (n_feat,) z-scored mRMR features (CardioRelXFormer).
+    Returns the predicted class, its confidence and all class probabilities."""
+    dev = next(model.parameters()).device
+    x = torch.from_numpy(np.asarray(signal, dtype=np.float32)).unsqueeze(0).to(dev)
+    f = None if features is None else torch.from_numpy(np.asarray(features, dtype=np.float32)).unsqueeze(0).to(dev)
     with torch.no_grad():
-        for s in range(0, len(idx), batch_size):
-            xb = torch.from_numpy(X[idx[s:s + batch_size]]).to(device)
-            out.append(F.softmax(model(xb), 1).cpu().numpy())
-    return np.concatenate(out)
-
-
-def predict_ecg(signal, model, classes, device):
-    """signal: (12, 5000) array, already z-scored. Returns class, confidence and probabilities."""
-    x = torch.from_numpy(np.asarray(signal, dtype=np.float32)).unsqueeze(0).to(device)
-    with torch.no_grad():
-        p = F.softmax(model(x), 1).cpu().numpy()[0]
+        p = F.softmax(model(x, f), 1).cpu().numpy()[0]
     k = int(p.argmax())
     return {"predicted_class": classes[k], "confidence": float(p[k]),
             "probabilities": dict(zip(classes, p.astype(float)))}
@@ -39,12 +33,11 @@ def predict_ecg(signal, model, classes, device):
 
 def main():
     from sklearn.metrics import confusion_matrix, roc_curve, auc
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print("===== STAGE 10: SOFTMAX PREDICTION =====")
-    X, y, classes, tr, va, te, data = prepare_data()
-    model, cfg = load_trained_model(device)
+    model, inp, cfg = load_stage8()
+    X, y, classes, te, data = inp["X"], inp["y"], inp["classes"], inp["test"], inp["meta"]
     n = len(classes)
-    probs = predict_probs(model, X, te, device)
+    probs = predict_probs(model, inp, te)
     pred = probs.argmax(1); true = y[te]
 
     out = stage_dir(10)
@@ -76,7 +69,7 @@ def main():
     plt.xlabel("False positive rate"); plt.ylabel("True positive rate"); plt.title("One-vs-rest ROC curves")
     plt.legend(loc="lower right"); plt.tight_layout(); plt.savefig(os.path.join(fd, "roc_curves.png"), dpi=200); plt.close()
 
-    r = predict_ecg(X[te[0]], model, classes, device)
+    r = predict_ecg(X[te[0]], model, classes, None if inp["F"] is None else inp["F"][te[0]])
     items = sorted(r["probabilities"].items(), key=lambda kv: -kv[1])
     plt.figure(figsize=(8, 4))
     plt.bar([CLASS_DISPLAY.get(k, k) for k, _ in items], [v for _, v in items],
@@ -98,7 +91,7 @@ def main():
     gs = GridSpec((len(picks) + 1) // 2, 2, figure=fig, hspace=0.6, wspace=0.25)
     for a, j in enumerate(picks):
         ax = fig.add_subplot(gs[a // 2, :] if (a == len(picks) - 1 and len(picks) % 2) else gs[a // 2, a % 2])
-        sig = X[te[j]]; lead = int(np.abs(sig).mean(1).argmax())
+        sig = X[te[j]][:12]; lead = int(np.abs(sig).mean(1).argmax())
         t = np.arange(sig.shape[1]) / float(data["fs"][te[j]])
         ok = pred[j] == true[j]; col = "#065F46" if ok else "#7F1D1D"
         ax.plot(t, sig[lead], color=col, lw=1.2); ax.set_yticks([]); ax.set_xlim(t[0], t[-1])

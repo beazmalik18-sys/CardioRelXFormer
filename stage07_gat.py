@@ -7,7 +7,10 @@ values (self-supervised, paper Eq. 15-16). Outputs are the learned attention
 weights (feature-relationship strengths) and an 8-d embedding per record.
 
 Input  : workdir/stage06/ECG_Stage6_Selected_Features.csv
-Output : workdir/stage07/ECG_Stage7_GAT_Embeddings.csv
+The same graph topology is used by the GAT branch of the Stage 8 classifier.
+
+Output : workdir/stage07/feature_graph_edges.npy   (graph used by Stage 8)
+         workdir/stage07/ECG_Stage7_GAT_Embeddings.csv
          workdir/stage07/gat_attention_edges.csv
          workdir/stage07/gat_autoencoder.pt
          workdir/stage07/figures/fig11_gat_feature_network.png
@@ -64,6 +67,7 @@ def main():
         edges = [[i, j] for i in range(n_nodes) for j in range(n_nodes) if i != j]
     edge_index = torch.tensor(edges, dtype=torch.long).t().contiguous()
     print(f"{n_nodes} nodes, {edge_index.shape[1]} directed edges")
+    np.save(os.path.join(stage_dir(7), "feature_graph_edges.npy"), edge_index.numpy())  # used by Stage 8
 
     graphs = [Data(x=torch.tensor(r, dtype=torch.float).view(n_nodes, 1), edge_index=edge_index)
               for r in Z.values]

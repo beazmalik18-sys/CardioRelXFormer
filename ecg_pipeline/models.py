@@ -2,7 +2,8 @@
 Neural network models used in the pipeline.
 
   * GATAutoencoder          - Stage 7, learns relationships between selected features
-  * CNNTransformerClassifier - Stage 8 option "cnn_transformer"
+  * CardioRelXFormer        - Stage 8 default: GAT feature branch + CNN-Transformer
+  * CNNTransformerClassifier - Stage 8 option "cnn_transformer" (signal only)
   * Net1D / build_ecgfounder - Stage 8 option "ecgfounder" (pretrained ECGFounder
                                backbone, PKUDigitalHealth/ECGFounder on Hugging Face)
 """
@@ -95,7 +96,7 @@ class CNNTransformerClassifier(nn.Module):
         self.classifier = nn.Sequential(nn.Linear(d_model, d_model // 2), nn.GELU(),
                                         nn.Dropout(dropout), nn.Linear(d_model // 2, num_classes))
 
-    def forward(self, x):
+    def forward(self, x, f=None):
         feats = self.cnn(x).transpose(1, 2)                  # (B, L', d_model)
         cls = self.cls_token.expand(feats.size(0), -1, -1)
         seq = self.pos_enc(torch.cat([cls, feats], dim=1))
@@ -216,7 +217,7 @@ class Net1D(nn.Module):
             c_in = c_out
         self.dense = nn.Linear(c_in, n_classes)
 
-    def forward(self, x):
+    def forward(self, x, f=None):
         out = self.first_conv(x)
         if self.use_bn:
             out = self.first_bn(out)
@@ -260,9 +261,103 @@ def build_ecgfounder(n_classes, checkpoint=None, linear_probe=False):
     return model
 
 
-def build_classifier(name, n_classes, checkpoint=None):
+# ============================================================================
+# Stage 8 (default): CardioRelXFormer - GAT feature branch + CNN-Transformer
+# ============================================================================
+class FeatureGAT(nn.Module):
+    """Two GATConv layers over the fixed feature graph; one graph per record (Eq. 15-16)."""
+    def __init__(self, edge_index, n_nodes, hidden=16, heads=4, out_dim=32):
+        super().__init__()
+        from torch_geometric.nn import GATConv
+        self.n_nodes = n_nodes
+        self.register_buffer("edge_index", edge_index.long())
+        self.gat1 = GATConv(1, hidden, heads=heads, concat=True)
+        self.gat2 = GATConv(hidden * heads, out_dim, heads=1, concat=False)
+        self.node_emb = nn.Parameter(torch.zeros(1, n_nodes, out_dim))   # which feature is which
+        nn.init.trunc_normal_(self.node_emb, std=0.02)
+        self._cache = {}
+
+    def batched_edges(self, B):
+        if B not in self._cache or self._cache[B].device != self.edge_index.device:
+            E = self.edge_index
+            off = (torch.arange(B, device=E.device) * self.n_nodes).repeat_interleave(E.shape[1])
+            self._cache[B] = E.repeat(1, B) + off
+        return self._cache[B]
+
+    def forward(self, f, return_attention=False):
+        B = f.shape[0]
+        x = f.reshape(B * self.n_nodes, 1)
+        ei = self.batched_edges(B)
+        h, att = self.gat1(x, ei, return_attention_weights=True)
+        h = self.gat2(F.elu(h), ei)
+        h = h.view(B, self.n_nodes, -1) + self.node_emb
+        return (h, att) if return_attention else h
+
+
+class CardioRelXFormer(nn.Module):
+    """
+    Signal branch : CNN blocks -> local morphology tokens (Eq. 17)
+    Feature branch: GAT over the mRMR feature graph -> one token per feature
+    Fusion        : [CLS] + signal tokens + feature tokens -> Transformer encoder
+                    (scaled dot-product attention, Eq. 18) -> CLS -> softmax head (Eq. 21)
+    The switches use_gat / use_transformer give the ablation variants.
+    """
+    def __init__(self, in_channels=12, num_classes=5, edge_index=None, n_feat_nodes=0,
+                 cnn_channels=(32, 64, 128, 128), kernel_size=7, d_model=128, nhead=8,
+                 num_layers=4, dim_feedforward=256, dropout=0.2,
+                 use_gat=True, use_transformer=True):
+        super().__init__()
+        self.use_gat = use_gat and edge_index is not None and n_feat_nodes > 0
+        self.use_transformer = use_transformer
+        blocks, c_in = [], in_channels
+        for c_out in cnn_channels:
+            blocks.append(ConvBlock(c_in, c_out, kernel_size, pool=2))
+            c_in = c_out
+        self.cnn = nn.Sequential(*blocks)
+        self.proj = nn.Identity() if c_in == d_model else nn.Linear(c_in, d_model)
+        if self.use_gat:
+            self.gat = FeatureGAT(edge_index, n_feat_nodes)
+            self.feat_proj = nn.Linear(32, d_model)
+        if use_transformer:
+            self.pos_enc = PositionalEncoding(d_model)
+            layer = nn.TransformerEncoderLayer(d_model, nhead, dim_feedforward, dropout,
+                                               activation="gelu", batch_first=True)
+            self.transformer = nn.TransformerEncoder(layer, num_layers=num_layers)
+            self.cls_token = nn.Parameter(torch.zeros(1, 1, d_model))
+            nn.init.trunc_normal_(self.cls_token, std=0.02)
+            head_in = d_model
+        else:
+            head_in = d_model * (2 if self.use_gat else 1)
+        self.norm = nn.LayerNorm(head_in)
+        self.classifier = nn.Sequential(nn.Linear(head_in, d_model // 2), nn.GELU(),
+                                        nn.Dropout(dropout), nn.Linear(d_model // 2, num_classes))
+
+    def forward(self, x, f=None):
+        sig_tok = self.proj(self.cnn(x).transpose(1, 2))             # (B, T, d)
+        feat_tok = self.feat_proj(self.gat(f)) if self.use_gat else None   # (B, n_feat, d)
+        if self.use_transformer:
+            cls = self.cls_token.expand(x.size(0), -1, -1)
+            seq = self.pos_enc(torch.cat([cls, sig_tok], 1))
+            if feat_tok is not None:
+                seq = torch.cat([seq, feat_tok], 1)
+            z = self.transformer(seq)[:, 0]
+        else:
+            z = sig_tok.mean(1)
+            if feat_tok is not None:
+                z = torch.cat([z, feat_tok.mean(1)], 1)
+        return self.classifier(self.norm(z))
+
+
+MODEL_NAMES = ["cardiorelxformer", "cnn_transformer", "ecgfounder"]
+
+
+def build_classifier(name, n_classes, in_channels=12, edge_index=None, n_feat_nodes=0,
+                     checkpoint=None, use_gat=True, use_transformer=True):
+    if name == "cardiorelxformer":
+        return CardioRelXFormer(in_channels, n_classes, edge_index, n_feat_nodes,
+                                use_gat=use_gat, use_transformer=use_transformer)
     if name == "ecgfounder":
         return build_ecgfounder(n_classes, checkpoint)
     if name == "cnn_transformer":
-        return CNNTransformerClassifier(in_channels=12, num_classes=n_classes)
-    raise ValueError(f"unknown model '{name}' (use ecgfounder or cnn_transformer)")
+        return CNNTransformerClassifier(in_channels=in_channels, num_classes=n_classes)
+    raise ValueError(f"unknown model '{name}' (choose from {MODEL_NAMES})")
