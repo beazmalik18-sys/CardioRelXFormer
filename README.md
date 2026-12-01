@@ -175,7 +175,25 @@ nonlinear (permutation entropy m=3, sample entropy m=2 r=0.2σ, Hjorth mobility/
 
 **Ablation.** Same split and training settings for every variant: CNN on raw signals → + DWT → + VMD channels → + GAT feature branch (pooled fusion) → complete framework (Transformer fusion).
 
-## 6. Outputs used in the paper
+## 6. Reproducing the published PTB-XL results
+
+The results reported in the paper (PTB-XL, 4,936 records, accuracy 84.62 %, macro ROC-AUC 0.9355, MCC 0.7538)
+were obtained with the fine-tuned ECGFounder classifier on the DWT-enhanced Stage 2 signals:
+
+```bash
+export ECG_WORKDIR=/path/to/workdir_ptbxl
+export ECG_STAGE2_FILE=/path/to/ECG_Stage2_Output.mat
+python run_all.py --from_stage 3 --to_stage 7
+python stage06_mrmr.py --method legacy          # label-free mRMR variant used for Figs. 10-11
+python stage07_gat.py
+python stage08_classifier.py --model ecgfounder --epochs 15
+python stage09_shap.py && python stage10_prediction.py && python stage11_evaluation.py
+```
+
+`--model cardiorelxformer` (GAT descriptor branch fused into the classifier) and `ablation_study.py`
+implement the extensions described as future work in the paper.
+
+## 7. Outputs
 
 | Paper item | File |
 |---|---|
@@ -185,7 +203,7 @@ nonlinear (permutation entropy m=3, sample entropy m=2 r=0.2σ, Hjorth mobility/
 | Tables V/VI – ablation | `workdir/ablation/ablation_results.md` |
 | Table VII – cross-dataset | `stage11` outputs of the PTB-XL and Chapman–Shaoxing work folders |
 
-## 7. Repository structure
+## 8. Repository structure
 
 ```
 CardioRelXFormer/
@@ -211,7 +229,7 @@ CardioRelXFormer/
 └── requirements.txt
 ```
 
-## 8. Citation
+## 9. Citation
 
 ```bibtex
 @article{aziz2026cardiorelxformer,
@@ -223,6 +241,6 @@ CardioRelXFormer/
 }
 ```
 
-## 9. Acknowledgements
+## 10. Acknowledgements
 
 PTB-XL (Wagner et al., *Scientific Data* 2020); Chapman–Shaoxing (Zheng et al., *Scientific Data* 2020); `vmdpy`, `PyWavelets`, `PyTorch Geometric`, `SHAP`; ECGFounder weights (PKUDigitalHealth) for the optional baseline.
