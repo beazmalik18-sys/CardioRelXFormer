@@ -42,8 +42,8 @@ The pipeline is evaluated on **PTB-XL** and **Chapman–Shaoxing** and classifie
 | 8 | `stage08_classifier.py` | 3.8 | Trains CardioRelXFormer (GAT feature branch + CNN–Transformer) | `stage08/best_model.pt` | Fig. 12 |
 | 9 | `stage09_shap.py` | 3.9 | SHAP for leads, time samples and the 15 ECG features | `stage09/lead_importance.csv`, `feature_importance.csv` | Fig. 13 |
 | 10 | `stage10_prediction.py` | 3.10 | Softmax probabilities, predicted class, ROC curves | `stage10/test_predictions.csv` | Fig. 14 |
-| 11 | `stage11_evaluation.py` | 4.2–4.3 | Precision, recall, specificity, F1, ROC-AUC, MCC | `stage11/*_metrics.csv / .md` | Tables I–III |
-| – | `ablation_study.py` | 4.5 | CNN → +DWT → +VMD → +GAT → complete framework | `ablation/ablation_results.csv / .md` | Tables V–VI |
+| 11 | `stage11_evaluation.py` | 5.2–5.3 | Precision, recall, specificity, F1, ROC-AUC, MCC | `stage11/*_metrics.csv / .md` | Tables 1–2 |
+| – | `ablation_study.py` | – | CNN → +DWT → +VMD → +GAT → complete framework | `ablation/ablation_results.csv / .md` | – |
 
 Shared code lives in `ecg_pipeline/` (`common.py`: paths and loading, `data.py`: split and classifier inputs, `models.py`: networks, `train.py`: training and metrics).
 
@@ -198,10 +198,9 @@ implement the extensions described as future work in the paper.
 | Paper item | File |
 |---|---|
 | Figs. 2–14 | `workdir/stageXX/figures/` |
-| Table I/II – per-class metrics | `workdir/stage11/per_class_metrics.md` |
-| Table III – class-wise and average ROC-AUC | `workdir/stage11/per_class_metrics.md`, `overall_metrics.md` |
-| Tables V/VI – ablation | `workdir/ablation/ablation_results.md` |
-| Table VII – cross-dataset | `stage11` outputs of the PTB-XL and Chapman–Shaoxing work folders |
+| Table 1 – per-class metrics | `workdir/stage11/per_class_metrics.md` |
+| Table 2 – class-wise and average ROC-AUC | `workdir/stage11/per_class_metrics.md`, `overall_metrics.md` |
+| Ablation (future work) | `workdir/ablation/ablation_results.md` |
 
 ## 8. Repository structure
 
