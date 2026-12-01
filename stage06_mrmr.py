@@ -1,15 +1,12 @@
 """
 STAGE 6: FEATURE SELECTION - Minimum Redundancy Maximum Relevance (mRMR)
-Greedy selection of K = 15 features maximising  relevance - mean redundancy.
+(paper Section 4.6, Eq. 12-14)
 
-  --method mi      (default; paper Eq. 12-14)
-        relevance  = I(f; C)      mutual information between feature and class label
-        redundancy = mean I(f; s) mutual information with already-selected features
-  --method legacy  (unsupervised variant, no class labels)
-        relevance  = min-max scaled variance of the z-scored feature
-        redundancy = mean |Pearson correlation| with already-selected features
-        NOTE: after z-scoring every variance is 1, so this relevance is ~0 for all
-        features and the selection is driven by redundancy only. Kept for reference.
+Greedy (incremental) solution of  max_S [ D(S, C) - R(S) ]:
+    relevance  D : I(f; C)      mutual information between a feature and the class label (Eq. 12)
+    redundancy R : mean I(f; s) mutual information with the features already selected (Eq. 13)
+At each step the feature with the largest  relevance - redundancy  is added (Eq. 14), until
+K = 15 features are selected.
 
 Only the training split (workdir/split.npz, shared with Stage 8) is used to rank features.
 
@@ -47,28 +44,12 @@ def mrmr_mi(X, y, k):
     return selected, rel, scores
 
 
-def mrmr_legacy(X, k):
-    Z = (X - X.mean()) / X.std()
-    var = Z.var()
-    rel = (var - var.min()) / (var.max() - var.min() + 1e-12)
-    corr = Z.corr().abs()
-    selected = [rel.idxmax()]; remaining = [c for c in X.columns if c != selected[0]]
-    scores = {selected[0]: (rel[selected[0]], 0.0)}
-    while len(selected) < k and remaining:
-        sc = {f: rel[f] - corr.loc[f, selected].mean() for f in remaining}
-        best = max(sc, key=sc.get)
-        scores[best] = (rel[best], float(corr.loc[best, selected].mean()))
-        selected.append(best); remaining.remove(best)
-    return selected, rel, scores
-
-
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--method", choices=["mi", "legacy"], default="mi")
     ap.add_argument("--k", type=int, default=15)
     args = ap.parse_args()
 
-    print(f"===== STAGE 6: FEATURE SELECTION (mRMR, method={args.method}) =====")
+    print("===== STAGE 6: FEATURE SELECTION (mRMR, mutual information) =====")
     df = pd.read_csv(os.path.join(stage_dir(5), "ECG_Stage5_Features.csv"))
     feats = [c for c in df.columns if c not in EXCLUDE]
     # selection uses the TRAINING records only (same split as Stage 8), so no test labels leak in
@@ -79,11 +60,8 @@ def main():
     # drop constant columns (they carry no information)
     X = X.loc[:, X.std() > 0]
 
-    if args.method == "mi":
-        Xz = (X - X.mean()) / X.std()
-        selected, rel, scores = mrmr_mi(Xz, clean["label"].values, args.k)
-    else:
-        selected, rel, scores = mrmr_legacy(X, args.k)
+    Xz = (X - X.mean()) / X.std()
+    selected, rel, scores = mrmr_mi(Xz, clean["label"].values, args.k)
 
     rank = pd.DataFrame([{"rank": i + 1, "feature": f, "relevance": scores[f][0],
                           "redundancy": scores[f][1], "mrmr_score": scores[f][0] - scores[f][1]}
@@ -105,8 +83,7 @@ def main():
     for yy, v in zip(y, r["relevance"]):
         ax.text(v, yy + 0.3, f"{v:.3f}", fontsize=8)
     ax.set_yticks(y); ax.set_yticklabels([f"{k}. {f}" for k, f in zip(r["rank"], r["feature"])])
-    xl = "Relevance  I(f; class)" if args.method == "mi" else "Relevance (legacy)"
-    ax.set_xlabel(xl); ax.set_title("mRMR-selected features (rank order)", fontweight="bold")
+    ax.set_xlabel("Relevance  I(f; class)"); ax.set_title("mRMR-selected features (rank order)", fontweight="bold")
     for s in ["top", "right"]: ax.spines[s].set_visible(False)
     ax.grid(axis="x", alpha=0.2)
     plt.tight_layout(); plt.savefig(os.path.join(fig_dir(6), "fig10_mrmr_ranking.png"), dpi=200); plt.close()

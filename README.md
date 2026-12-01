@@ -16,7 +16,7 @@ The pipeline is evaluated on **PTB-XL** and **Chapman–Shaoxing** and classifie
 ```
  12-lead ECG (PTB-XL / Chapman-Shaoxing)
         │
-  1 Acquisition ─▶ 2 DWT enhancement ─▶ 3 Pan-Tompkins ─▶ 4 VMD (5 IMFs) ─▶ 5 Multi-domain features
+  1 Acquisition ─▶ 2 DWT enhancement ─▶ 3 Pan-Tompkins beats ─▶ 4 VMD per beat ─▶ 5 Beat + IMF features
                           │                                     │                       │
                           │                                     │              6 mRMR (15 features)
                           │                                     │                       │
@@ -36,12 +36,12 @@ The pipeline is evaluated on **PTB-XL** and **Chapman–Shaoxing** and classifie
 |---|---|---|---|---|---|
 | 1 | `stage01_data_acquisition.py` | 4.1 | Reads PTB-XL or Chapman–Shaoxing (500 Hz, 10 s), maps diagnostic codes to one superclass per record | `stage01/signals.npy`, `meta.npz` | – |
 | 2 | `stage02_dwt_enhancement.py` | 4.2 | DWT (db6, level 6) soft-threshold denoising of every lead | `stage02/signals.npy`, `meta.npz` | Fig. 2 |
-| 3 | `stage03_pan_tompkins.py` | 4.3 | Pan-Tompkins R-peak detection on lead II, RR intervals, beat windows (−0.25 s / +0.40 s) | `stage03/ECG_Stage3_Output.npz` | Fig. 3 |
-| 4 | `stage04_vmd.py` | 4.4 | VMD into K = 5 IMFs (α = 2000) | `stage04/vmd_modes.npy` | Fig. 4 |
-| 5 | `stage05_feature_extraction.py` | 4.5 | Temporal, statistical, frequency, wavelet and nonlinear features | `stage05/ECG_Stage5_Features.csv` | Figs. 5–9 |
+| 3 | `stage03_pan_tompkins.py` | 4.3 | Pan-Tompkins R-peak detection on lead II, RR intervals, heartbeat segmentation (R − 0.25 s … R + 0.40 s) | `stage03/ECG_Stage3_Output.npz` | Fig. 3 |
+| 4 | `stage04_vmd.py` | 4.4 | VMD of every segmented beat into K = 5 IMFs (α = 2000) | `stage04/beat_modes.npy`, `vmd_modes.npy` | Fig. 4 |
+| 5 | `stage05_feature_extraction.py` | 4.5 | Temporal, statistical, spectral, wavelet and nonlinear descriptors of each beat and each IMF, averaged across beats (Eq. 9–11) | `stage05/ECG_Stage5_Features.csv` | Figs. 5–9 |
 | 6 | `stage06_mrmr.py` | 4.6 | mRMR (mutual information) selection of 15 features on the training split | `stage06/ECG_Stage6_Selected_Features.csv` | Fig. 10 |
 | 7 | `stage07_gat.py` | 4.7 | Builds the feature graph; GAT attention = feature relationships | `stage07/feature_graph_edges.npy`, `gat_attention_edges.csv` | Fig. 11 |
-| 8 | `stage08_classifier.py` | 4.8 | Trains CardioRelXFormer (GAT feature branch + CNN–Transformer) | `stage08/best_model.pt` | Fig. 12 |
+| 8 | `stage08_classifier.py` | 4.8 | Trains the CNN–Transformer on the graph-enhanced representations (15 epochs) | `stage08/best_model.pt` | Fig. 12 |
 | 9 | `stage09_shap.py` | 4.9 | SHAP for leads, time samples and the 15 ECG features | `stage09/lead_importance.csv`, `feature_importance.csv` | Fig. 13 |
 | 10 | `stage10_prediction.py` | 4.10 | Softmax probabilities, predicted class, ROC curves | `stage10/test_predictions.csv` | Fig. 14 |
 | 11 | `stage11_evaluation.py` | 5.2–5.3 | Precision, recall, specificity, F1, ROC-AUC, MCC | `stage11/*_metrics.csv / .md` | Tables 1–3, 7 |
@@ -112,10 +112,8 @@ python run_all.py --from_stage 3
 
 **Single stages:**
 ```bash
-python stage08_classifier.py                              # CardioRelXFormer, 30 epochs
-python stage08_classifier.py --model cnn_transformer      # baseline: signal-only CNN-Transformer
-python stage08_classifier.py --model ecgfounder           # baseline: fine-tuned ECGFounder
-python ablation_study.py --epochs 30
+python stage08_classifier.py                              # CardioRelXFormer, 15 epochs
+python ablation_study.py                                  # Tables 5-6
 python run_all.py --from_stage 8 --to_stage 11
 ```
 
@@ -129,13 +127,11 @@ python run_all.py --from_stage 8 --to_stage 11
 | `ECG_STAGE2_FILE` | `workdir/stage02` | use a MATLAB `.mat` file instead of Stages 1–2 |
 | `ECG_MAX_RECORDS` | `0` (all) | limit the number of records |
 | `ECG_SEED` | `42` | random seed (split, training, SHAP sampling) |
-| `ECGFOUNDER_CKPT` | auto-download | weights for the optional `ecgfounder` baseline |
 | stage01 `--dataset` | `ptbxl` | `ptbxl` or `chapman` |
 | stage01 `--label_mode` | `single` | `single`: only records with exactly one superclass; `primary`: one superclass chosen per record |
 | stage04/05 `--n_jobs` | `-1` | CPU workers for VMD / feature extraction |
-| stage06 `--method` | `mi` | `mi`: mutual-information mRMR (Eq. 12–14); `legacy`: correlation-based unsupervised variant |
-| stage08 `--model` | `cardiorelxformer` | `cardiorelxformer`, `cnn_transformer` or `ecgfounder` |
-| stage08 `--epochs` | 30 | training epochs |
+| stage06 `--k` | 15 | number of mRMR-selected features |
+| stage08 / ablation `--epochs` | 15 | training epochs (Fig. 12) |
 | stage08 `--no_vmd` | off | train without the 5 VMD IMF input channels |
 
 ### Approximate run time (≈5,000 records, Colab)
@@ -143,26 +139,25 @@ python run_all.py --from_stage 8 --to_stage 11
 | Stage | Time |
 |---|---|
 | 1–3 | a few minutes |
-| 4 VMD | 1–2 h on 2 CPU cores (the slowest step) |
-| 5 Features | 30–60 min (sample entropy dominates) |
+| 4 VMD (≈55,000 beats) | 30–60 min on 2 CPU cores |
+| 5 Features (beat + 5 IMFs per beat) | 1–2 h on 2 CPU cores (the slowest step) |
 | 6–7 | < 5 min |
-| 8 CardioRelXFormer, 30 epochs | ~20–40 min on a T4 GPU |
+| 8 CardioRelXFormer, 15 epochs | ~10–20 min on a T4 GPU |
 | 9–11 | < 10 min |
-| Ablation (5 models) | ~1.5–3 h on a T4 GPU |
+| Ablation (5 models) | ~1–1.5 h on a T4 GPU |
 
 ## 5. Method details
 
 **Stage 2 – DWT.** Each lead → `wavedec(db6, 6)`; each detail band is soft-thresholded with the universal threshold λ = σ·√(2 ln N), σ = median(|d|)/0.6745; the approximation is kept (Eq. 4). `--remove_baseline` additionally removes the level-9 approximation (baseline wander).
 
-**Stage 3 – Pan-Tompkins.** Integer low-pass and high-pass filters, 5-point derivative (Eq. 5), squaring, 150 ms moving-window integration (Eq. 6), threshold = 0.35 × max of the integrated signal in seconds 1–5, 250 ms refractory period, R-peak refined within ±75 ms on the band-passed signal.
+**Stage 3 – Pan-Tompkins.** Integer low-pass and high-pass filters, 5-point derivative (Eq. 5), squaring, 150 ms moving-window integration (Eq. 6), threshold = 0.35 × max of the integrated signal in seconds 1–5, 250 ms refractory period, R-peak refined within ±75 ms in the enhanced signal. Each beat is the window R − 0.25 s … R + 0.40 s (325 samples at 500 Hz) of lead II.
 
-**Stage 4 – VMD.** `vmdpy`, K = 5, α = 2000, τ = 0, tol = 1e-7, applied to the detection lead (lead II) of each record.
+**Stage 4 – VMD.** As in the paper, VMD is applied to every segmented heartbeat, not to the whole record: `vmdpy`, K = 5, α = 2000, τ = 0, tol = 1e-7, with Σₖ uₖ = Hᵢ (Eq. 8). The beat IMFs are also placed back on the record time axis (overlaps averaged) to give the 5 VMD input channels used by the classifier and the ablation study.
 
-**Stage 5 – Features (26).** Computed on the VMD reconstruction Σ IMFₖ:
-temporal (mean, RMS, std, energy, peak-to-peak, RR mean/std), statistical (skewness, kurtosis, variance),
-frequency (Welch PSD → dominant frequency, spectral centroid, bandwidth, normalised spectral entropy),
-time–frequency (db4 level-4 sub-band energies A, L4…L1, total energy, wavelet entropy),
-nonlinear (permutation entropy m=3, sample entropy m=2 r=0.2σ, Hjorth mobility/complexity, Higuchi FD kmax=10).
+**Stage 5 – Features (121).** The 20 descriptors of Eq. 9–11 are computed for each beat Hᵢ and for each of its 5 IMFs and averaged across the beats of the record (`beat_*`, `imf1_*` … `imf5_*`), plus the RR interval (`rr_ms`):
+F<sup>TS</sup> (Eq. 9): mean, RMS, std, energy, peak-to-peak, RR interval, skewness, kurtosis, variance;
+F<sup>FT</sup> (Eq. 10): PSD power (Welch), dominant frequency, spectral centroid, bandwidth, normalised spectral entropy, wavelet energy and wavelet entropy (db4, level 4);
+F<sup>NL</sup>: permutation entropy (m = 3), sample entropy (m = 2, r = 0.2σ), fractal dimension (Higuchi, kmax = 10), Hjorth mobility and complexity.
 
 **Stage 6 – mRMR.** Relevance I(f; C) = mutual information between feature and class (Eq. 12), redundancy = mean mutual information with the already-selected features (Eq. 13); greedy selection of 15 features maximising relevance − redundancy (Eq. 14). Only training records are used.
 
@@ -172,29 +167,28 @@ nonlinear (permutation entropy m=3, sample entropy m=2 r=0.2σ, Hjorth mobility/
 * *Signal branch*: 12 DWT-enhanced leads + 5 VMD IMFs (17 × 5000, per-record z-score) → 4 conv blocks (32-64-128-128 filters, kernel 7, BatchNorm, GELU, max-pool 2) → 312 morphology tokens (Eq. 17).
 * *Feature branch*: 15 mRMR features (z-scored with training statistics) as node values on the Stage 7 graph → GATConv(1→16×4 heads) → ELU → GATConv(→32) + learned node embedding → 15 feature tokens (Eq. 15–16).
 * *Fusion*: [CLS] + positional-encoded signal tokens + feature tokens → 4-layer Transformer encoder (d = 128, 8 heads, FFN 256, dropout 0.2; Eq. 18) → LayerNorm → MLP → Softmax over 5 classes (Eq. 21–22).
-* *Training*: stratified 70/15/15 split (seed 42, `workdir/split.npz`, shared with Stage 6), class-weighted cross-entropy (balanced weights capped at 10), AdamW (lr 1e-3, wd 1e-4), cosine schedule, gradient clipping 1.0, batch 32, 30 epochs; the epoch with the best validation macro-F1 is kept.
+* *Training*: stratified 70/15/15 split (seed 42, `workdir/split.npz`, shared with Stage 6), cross-entropy without class weighting or resampling (paper Section 6), AdamW (lr 1e-3, wd 1e-4), cosine schedule, gradient clipping 1.0, batch 32, 15 epochs (Fig. 12); the epoch with the best validation macro-F1 is kept.
 
-**Stage 9 – SHAP.** `shap.GradientExplainer` with 50 training records as background explains a class-balanced sample of 30 test records for both inputs: mean |SHAP| per lead / IMF (global and per class, Fig. 13a), a colour-coded waveform for the most confident prediction (Fig. 13b), and mean |SHAP| per ECG feature (global and per class, Fig. 13c).
+**Stage 9 – SHAP.** `shap.GradientExplainer` with 50 training records as background explains a class-balanced sample of 30 test records for both inputs: mean |SHAP| per lead / IMF (global and per class, Fig. 13a), a colour-coded waveform for the most confident correctly predicted NORM record (Fig. 13b), and mean |SHAP| per ECG feature (global and per class, Fig. 13c).
 
 **Ablation.** Same split and training settings for every variant: CNN on raw signals → + DWT → + VMD channels → + GAT feature branch (pooled fusion) → complete framework (Transformer fusion).
 
-## 6. Reproducing the published PTB-XL results
+## 6. Reproducing the experiments of the paper
 
-The results reported in the paper (PTB-XL, 4,936 records, accuracy 84.62 %, macro ROC-AUC 0.9355, MCC 0.7538)
-were obtained with the fine-tuned ECGFounder classifier on the DWT-enhanced Stage 2 signals:
+Every setting used in the paper is the default, so each experiment is one command per dataset
+(the ablation study, Tables 5–6, is included with `--ablation`):
 
 ```bash
+# PTB-XL (Tables 1, 3, 5, 7; Figs. 2-14)
 export ECG_WORKDIR=/path/to/workdir_ptbxl
-export ECG_STAGE2_FILE=/path/to/ECG_Stage2_Output.mat
-python run_all.py --from_stage 3 --to_stage 7
-python stage06_mrmr.py --method legacy          # label-free mRMR variant used for Figs. 10-11
-python stage07_gat.py
-python stage08_classifier.py --model ecgfounder --epochs 15
-python stage09_shap.py && python stage10_prediction.py && python stage11_evaluation.py
+python run_all.py --dataset ptbxl --data_dir /path/to/ptb-xl-1.0.3 --ablation
+
+# Chapman-Shaoxing (Tables 2, 3, 6, 7)
+export ECG_WORKDIR=/path/to/workdir_chapman
+python run_all.py --dataset chapman --data_dir /path/to/ecg-arrhythmia-1.0.0 --ablation
 ```
 
-`--model cardiorelxformer` (GAT descriptor branch fused into the classifier) and `ablation_study.py`
-implement the extensions described as future work in the paper.
+The records and split used are written to `split_record_ids.csv` in each work folder.
 
 ## 7. Outputs and where they appear in the paper
 
@@ -282,4 +276,4 @@ If you use this code, please cite the article and the software archive (see `CIT
 
 ## 11. Acknowledgements
 
-PTB-XL (Wagner et al., *Scientific Data* 2020); Chapman–Shaoxing (Zheng et al., *Scientific Data* 2020); `vmdpy`, `PyWavelets`, `PyTorch Geometric`, `SHAP`; ECGFounder weights (PKUDigitalHealth) for the optional baseline.
+PTB-XL (Wagner et al., *Scientific Data* 2020); Chapman–Shaoxing (Zheng et al., *Scientific Data* 2020); `vmdpy`, `PyWavelets`, `PyTorch Geometric`, `SHAP`.

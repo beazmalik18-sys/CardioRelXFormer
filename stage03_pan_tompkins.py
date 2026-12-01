@@ -1,7 +1,8 @@
 """
-STAGE 3: HEARTBEAT SEGMENTATION
+STAGE 3: PAN-TOMPKINS HEARTBEAT SEGMENTATION (paper Section 4.3, Eq. 5-6)
 Technique : Pan-Tompkins QRS detector (low-pass -> high-pass -> derivative ->
-            squaring -> moving-window integration -> threshold -> R-peak refinement)
+            squaring -> moving-window integration -> threshold -> R-peak refinement
+            in the enhanced signal)
 Purpose   : Detect R-peaks, compute RR intervals / heart rate and the beat windows
             [R - 0.25 s, R + 0.40 s].
 Input     : Stage 2 output (Python folder or MATLAB .mat)
@@ -66,9 +67,11 @@ def pan_tompkins_detector(x, fs):
         thr = 0.35 * np.max(integrated)
     locs = manual_findpeaks(integrated, thr, round(0.25 * fs))
 
-    # Refine to the true R-peak on the band-passed signal
+    # Refine to the true R-peak in the enhanced (DWT-cleaned) signal itself, as in the paper
+    # (Section 4.3); the causal Pan-Tompkins filters delay the band-passed signal.
     sw = round(0.075 * fs)
-    r = [max(0, l - sw) + int(np.argmax(np.abs(filtered[max(0, l - sw):min(N, l + sw + 1)])))
+    base = x - np.median(x)
+    r = [max(0, l - sw) + int(np.argmax(np.abs(base[max(0, l - sw):min(N, l + sw + 1)])))
          for l in locs]
     return np.unique(np.array(r, dtype=int))
 

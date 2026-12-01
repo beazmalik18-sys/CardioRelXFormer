@@ -8,7 +8,6 @@ import torch
 import torch.nn as nn
 from sklearn.metrics import (accuracy_score, precision_recall_fscore_support, confusion_matrix,
                              roc_auc_score, matthews_corrcoef, f1_score)
-from sklearn.utils.class_weight import compute_class_weight
 from torch.utils.data import DataLoader
 
 from .common import SEED, stage_dir
@@ -18,13 +17,6 @@ from .models import build_classifier
 
 def device():
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-
-def class_weights(y_train, n_classes, cap=10.0):
-    present = np.unique(y_train)
-    w = np.ones(n_classes)
-    w[present] = compute_class_weight("balanced", classes=present, y=y_train)
-    return torch.clamp(torch.tensor(w, dtype=torch.float32), max=cap)
 
 
 def _batch(b, dev):
@@ -45,7 +37,8 @@ def predict_probs(model, inp, idx, batch_size=64):
 
 def train_model(model, inp, out_dir, epochs=15, lr=1e-3, weight_decay=1e-4, batch_size=32,
                 log=print):
-    """Class-weighted cross-entropy, AdamW + cosine LR, best epoch by validation macro-F1."""
+    """Cross-entropy without class weighting or resampling (paper Section 6), AdamW + cosine LR,
+    best epoch by validation macro-F1."""
     dev = device(); model.to(dev)
     n_classes = len(inp["classes"])
     tr, va = inp["train"], inp["val"]
@@ -53,7 +46,7 @@ def train_model(model, inp, out_dir, epochs=15, lr=1e-3, weight_decay=1e-4, batc
     train_dl = DataLoader(ECGDataset(inp["X"], inp["F"], inp["y"], tr), batch_size=batch_size,
                           shuffle=True, generator=g)
     val_dl = DataLoader(ECGDataset(inp["X"], inp["F"], inp["y"], va), batch_size=batch_size)
-    crit = nn.CrossEntropyLoss(weight=class_weights(inp["y"][tr], n_classes).to(dev))
+    crit = nn.CrossEntropyLoss()
     opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=lr,
                             weight_decay=weight_decay)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)

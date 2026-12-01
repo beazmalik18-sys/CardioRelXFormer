@@ -16,7 +16,7 @@ Needs Stages 1-7 (Stage 1 raw signals for the 'cnn' config).
 Output : workdir/ablation/ablation_results.csv / .md, per-config folders with best_model.pt
          workdir/ablation/figures/ablation_results.png
 
-Usage:  python ablation_study.py --epochs 30
+Usage:  python ablation_study.py            (15 epochs, as Stage 8)
         python ablation_study.py --configs cnn_dwt full
 """
 import argparse
@@ -41,7 +41,7 @@ CONFIGS = {
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--configs", nargs="+", choices=list(CONFIGS), default=list(CONFIGS))
-    ap.add_argument("--epochs", type=int, default=30)
+    ap.add_argument("--epochs", type=int, default=15)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--batch_size", type=int, default=32)
     args = ap.parse_args()

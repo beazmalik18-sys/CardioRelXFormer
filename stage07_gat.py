@@ -1,5 +1,5 @@
 """
-STAGE 7: GRAPH-BASED FEATURE LEARNING - Graph Attention Network (GAT)
+STAGE 7: GRAPH-BASED FEATURE LEARNING - Graph Attention Network (GAT) (paper Section 4.7)
 Each ECG record becomes a graph: nodes = the 15 mRMR features (node value = the
 z-scored feature), edges = feature pairs with |correlation| >= 0.15 (same topology
 for every record). A 2-layer GAT autoencoder is trained to reconstruct the node
@@ -28,14 +28,17 @@ from ecg_pipeline.models import GATAutoencoder
 
 
 def category(name):
-    if name.startswith("wavelet"):
+    """Feature domain of a Stage 5 column (beat_* / imfK_* prefixes are ignored)."""
+    base = name.split("_", 1)[1] if name.split("_", 1)[0] in (
+        "beat", "imf1", "imf2", "imf3", "imf4", "imf5") else name
+    if base.startswith("wavelet"):
         return "Wavelet"
-    if name in ("skewness", "kurtosis", "variance"):
+    if base in ("skewness", "kurtosis", "variance"):
         return "Statistical"
-    if name in ("dominant_freq",) or name.startswith("spectral"):
+    if base in ("psd_power", "dominant_freq") or base.startswith("spectral"):
         return "Frequency"
-    if name in ("permutation_entropy", "sample_entropy", "hjorth_mobility",
-                "hjorth_complexity", "higuchi_fd"):
+    if base in ("permutation_entropy", "sample_entropy", "hjorth_mobility",
+                "hjorth_complexity", "fractal_dimension"):
         return "Nonlinear"
     return "Temporal"
 

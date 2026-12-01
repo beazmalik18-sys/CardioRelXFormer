@@ -1,20 +1,17 @@
 """
-STAGE 8: DEEP FEATURE CLASSIFICATION - CardioRelXFormer (paper Section 4.8)
+STAGE 8: CNN-TRANSFORMER DEEP CLASSIFICATION - CardioRelXFormer (paper Section 4.8, Eq. 15-18)
 
-Default model "cardiorelxformer" combines both representations of each record:
-  * signal branch  : 12-lead DWT-enhanced ECG + 5 VMD IMFs (17 channels) -> 4 CNN blocks
-                     -> local morphology tokens (Eq. 17)
+  * signal branch  : 12-lead DWT-enhanced ECG + 5 beat-level VMD IMFs (Stage 4, 17 channels)
+                     -> 4 CNN blocks -> local morphology representations C_k (Eq. 17)
   * feature branch : the 15 mRMR features (Stage 6) on the feature graph (Stage 7) -> 2 GAT
-                     layers -> one graph-enhanced token per feature (Eq. 15-16)
-  * fusion         : [CLS] + signal tokens + feature tokens -> 4-layer Transformer encoder
-                     (Eq. 18) -> CLS -> Softmax over NORM / MI / STTC / CD / HYP (Eq. 21-22)
-
-Other models (baselines / comparison):
-  --model cnn_transformer   signal branch + Transformer only (no GAT features)
-  --model ecgfounder        pretrained ECGFounder Net1D backbone, fine-tuned on the signal
+                     layers (Eq. 15-16) -> graph-enhanced feature representations
+  * fusion         : [CLS] + CNN tokens + graph-enhanced feature tokens -> Transformer encoder
+                     (scaled dot-product attention, Eq. 18) -> CLS -> Softmax over the five
+                     classes NORM / MI / STTC / CD / HYP (Eq. 21-22, Stage 10)
 
 Split  : stratified 70 / 15 / 15 (seed 42), stored in workdir/split.npz and shared by Stages 6-11.
-Loss   : cross-entropy with 'balanced' class weights (capped at 10) against class imbalance.
+Loss   : cross-entropy, no class weighting or resampling (paper Section 6).
+Epochs : 15 (Fig. 12); the epoch with the best validation macro-F1 is kept.
 Output : workdir/stage08/best_model.pt, history.csv, run_config.json
          workdir/stage08/figures/fig12_training_curves.png
 """
@@ -27,26 +24,22 @@ from sklearn.metrics import classification_report
 
 from ecg_pipeline.common import stage_dir, fig_dir, set_seed, save_json, SEED
 from ecg_pipeline.data import load_classifier_inputs
-from ecg_pipeline.models import build_classifier, get_ecgfounder_checkpoint, MODEL_NAMES
+from ecg_pipeline.models import build_classifier, MODEL_NAMES
 from ecg_pipeline.train import train_model, predict_probs, device
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", choices=MODEL_NAMES, default="cardiorelxformer")
-    ap.add_argument("--epochs", type=int, default=None, help="default 30 (15 for ecgfounder)")
-    ap.add_argument("--lr", type=float, default=None, help="default 1e-3 (1e-4 for ecgfounder)")
+    ap.add_argument("--epochs", type=int, default=15)
+    ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--batch_size", type=int, default=32)
     ap.add_argument("--no_vmd", action="store_true", help="do not add the 5 VMD IMFs (Stage 4) as input channels")
-    ap.add_argument("--no_pretrained", action="store_true", help="ecgfounder without pretrained weights")
     args = ap.parse_args()
     set_seed()
-    fm = args.model == "ecgfounder"
-    epochs = args.epochs or (15 if fm else 30)
-    lr = args.lr or (1e-4 if fm else 1e-3)
-    wd = 1e-5 if fm else 1e-4
-    use_features = args.model == "cardiorelxformer"
-    use_vmd = not args.no_vmd and not fm
+    epochs, lr, wd = args.epochs, args.lr, 1e-4
+    use_features = True
+    use_vmd = not args.no_vmd
 
     dev = device()
     print(f"===== STAGE 8: CLASSIFIER ({args.model}) on {dev} =====")
@@ -64,16 +57,14 @@ def main():
         print(f"Feature branch: {len(inp['feature_names'])} nodes, {inp['edge_index'].shape[1]} edges")
 
     out = stage_dir(8)
-    ckpt = get_ecgfounder_checkpoint(out) if fm and not args.no_pretrained else None
     model = build_classifier(args.model, len(classes), in_channels=inp["X"].shape[1],
-                             edge_index=inp["edge_index"], n_feat_nodes=len(inp["feature_names"]),
-                             checkpoint=ckpt)
+                             edge_index=inp["edge_index"], n_feat_nodes=len(inp["feature_names"]))
     n_par = sum(p.numel() for p in model.parameters())
     print(f"Model parameters: {n_par / 1e6:.2f} M")
     save_json({"model": args.model, "signal_source": "dwt", "use_vmd": use_vmd,
                "use_features": use_features, "classes": classes, "epochs": epochs, "lr": lr,
                "weight_decay": wd, "batch_size": args.batch_size, "seed": SEED,
-               "pretrained": bool(ckpt), "parameters": n_par}, os.path.join(out, "run_config.json"))
+               "loss": "cross-entropy (unweighted)", "parameters": n_par}, os.path.join(out, "run_config.json"))
 
     model, h = train_model(model, inp, out, epochs, lr, wd, args.batch_size)
     h.to_csv(os.path.join(out, "history.csv"), index=False)
