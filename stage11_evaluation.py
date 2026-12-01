@@ -1,5 +1,5 @@
 """
-STAGE 11: PERFORMANCE EVALUATION (paper Section 4.2-4.3)
+STAGE 11: PERFORMANCE EVALUATION (paper Sections 5.2-5.3, Tables 1-3)
 Per class : precision, recall (sensitivity), specificity, F1, one-vs-rest ROC-AUC
 Overall   : accuracy, macro / weighted F1, macro / weighted ROC-AUC, Matthews corr. coef. (MCC)
 
