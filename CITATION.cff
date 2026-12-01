@@ -6,8 +6,6 @@ version: 1.0.0
 date-released: 2026-12-01
 license: MIT
 repository-code: "https://github.com/beazmalik18-sys/CardioRelXFormer"
-# After the first GitHub release is archived by Zenodo, add the DOI here:
-# doi: 10.5281/zenodo.XXXXXXX
 authors:
   - family-names: Alqahtani
     given-names: Abdullah

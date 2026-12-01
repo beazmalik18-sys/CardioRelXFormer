@@ -1,8 +1,6 @@
 # CardioRelXFormer
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-<!-- After the first release is archived on Zenodo, replace XXXXXXX below with the record number -->
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.XXXXXXX.svg)](https://doi.org/10.5281/zenodo.XXXXXXX)
 
 **An explainable graph attention–Transformer framework for multi-class diagnosis of cardiovascular diseases from 12-lead ECG**
 
@@ -244,8 +242,9 @@ CardioRelXFormer/
 
 ## 9. Data and code availability
 
-* **Code (this repository):** https://github.com/beazmalik18-sys/CardioRelXFormer —
-  archived version v1.0.0 on Zenodo: https://doi.org/10.5281/zenodo.XXXXXXX
+* **Code (this repository):** https://github.com/beazmalik18-sys/CardioRelXFormer (version 1.0.0).
+  A copy is submitted with the article as electronic supplementary material and will be deposited
+  in the Royal Society figshare repository (https://rs.figshare.com) on acceptance.
 * **ECG data:** PTB-XL v1.0.3 (https://doi.org/10.13026/kfzx-aw45) and the Chapman–Shaoxing
   12-lead database v1.0.0 (https://doi.org/10.13026/wgex-er52), both on PhysioNet (CC BY 4.0).
   The data are not redistributed here.
@@ -277,7 +276,6 @@ If you use this code, please cite the article and the software archive (see `CIT
              Waqar, Muhammad and Jalal, Ahmad},
   version = {1.0.0},
   year    = {2026},
-  doi     = {10.5281/zenodo.XXXXXXX},
   url     = {https://github.com/beazmalik18-sys/CardioRelXFormer}
 }
 ```
