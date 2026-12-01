@@ -1,5 +1,5 @@
 """
-STAGE 8: DEEP FEATURE CLASSIFICATION - CardioRelXFormer (paper Section 3.8)
+STAGE 8: DEEP FEATURE CLASSIFICATION - CardioRelXFormer (paper Section 4.8)
 
 Default model "cardiorelxformer" combines both representations of each record:
   * signal branch  : 12-lead DWT-enhanced ECG + 5 VMD IMFs (17 channels) -> 4 CNN blocks

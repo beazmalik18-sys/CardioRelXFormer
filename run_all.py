@@ -61,6 +61,9 @@ def main():
         t0 = time.time()
         subprocess.run(cmd, check=True, cwd=here)
         print(f"######## Stage {s} finished in {time.time() - t0:.0f} s ########", flush=True)
+    if args.to_stage >= 6:
+        # record IDs + train/val/test assignment, so the exact cohort and split can be shared
+        subprocess.run([sys.executable, os.path.join(here, "export_split.py")], check=True, cwd=here)
     if args.ablation:
         print("\n######## Ablation study ########", flush=True)
         cmd = [sys.executable, os.path.join(here, "ablation_study.py")]

@@ -1,8 +1,10 @@
 # CardioRelXFormer
 
-**An explainable, relational, multi-domain framework for multi-class ECG-based cardiac disease classification**
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Code for the paper *"CardioRelXFormer: An Explainable Relational Multi-Domain Framework for Multi-Class ECG-Based Cardiac Disease Classification"* (M. Aziz, H. Alsolai, M. Faisal, B. Alabdullah, F. Alhayan, M. Alonazi, A. Jalal).
+**An explainable graph attention–Transformer framework for multi-class diagnosis of cardiovascular diseases from 12-lead ECG**
+
+Code supporting the article *"An Explainable Graph Attention-Transformer AI Framework for Automated Multi-Class Diagnosis of Cardiovascular Diseases from 12-Lead ECG"* by A. Alqahtani, B. B. Fatima, K. Alnowaiser, M. M. Altamimi, B. Alabdullah, F. Alhayan, M. Waqar and A. Jalal, submitted to *Royal Society Open Science* (manuscript RSOS-263010).
 
 The pipeline is evaluated on **PTB-XL** and **Chapman–Shaoxing** and classifies 12-lead ECG records into five diagnostic superclasses:
 **NORM** (normal), **MI** (myocardial infarction), **STTC** (ST/T change), **CD** (conduction disturbance) and **HYP** (hypertrophy).
@@ -32,18 +34,19 @@ The pipeline is evaluated on **PTB-XL** and **Chapman–Shaoxing** and classifie
 
 | Stage | Script | Paper section | What it does | Main output | Figure |
 |---|---|---|---|---|---|
-| 1 | `stage01_data_acquisition.py` | 3.1 | Reads PTB-XL or Chapman–Shaoxing (500 Hz, 10 s), maps diagnostic codes to one superclass per record | `stage01/signals.npy`, `meta.npz` | – |
-| 2 | `stage02_dwt_enhancement.py` | 3.2 | DWT (db6, level 6) soft-threshold denoising of every lead | `stage02/signals.npy`, `meta.npz` | Fig. 2 |
-| 3 | `stage03_pan_tompkins.py` | 3.3 | Pan-Tompkins R-peak detection on lead II, RR intervals, beat windows (−0.25 s / +0.40 s) | `stage03/ECG_Stage3_Output.npz` | Fig. 3 |
-| 4 | `stage04_vmd.py` | 3.4 | VMD into K = 5 IMFs (α = 2000) | `stage04/vmd_modes.npy` | Fig. 4 |
-| 5 | `stage05_feature_extraction.py` | 3.5 | Temporal, statistical, frequency, wavelet and nonlinear features | `stage05/ECG_Stage5_Features.csv` | Figs. 5–9 |
-| 6 | `stage06_mrmr.py` | 3.6 | mRMR (mutual information) selection of 15 features on the training split | `stage06/ECG_Stage6_Selected_Features.csv` | Fig. 10 |
-| 7 | `stage07_gat.py` | 3.7 | Builds the feature graph; GAT attention = feature relationships | `stage07/feature_graph_edges.npy`, `gat_attention_edges.csv` | Fig. 11 |
-| 8 | `stage08_classifier.py` | 3.8 | Trains CardioRelXFormer (GAT feature branch + CNN–Transformer) | `stage08/best_model.pt` | Fig. 12 |
-| 9 | `stage09_shap.py` | 3.9 | SHAP for leads, time samples and the 15 ECG features | `stage09/lead_importance.csv`, `feature_importance.csv` | Fig. 13 |
-| 10 | `stage10_prediction.py` | 3.10 | Softmax probabilities, predicted class, ROC curves | `stage10/test_predictions.csv` | Fig. 14 |
-| 11 | `stage11_evaluation.py` | 5.2–5.3 | Precision, recall, specificity, F1, ROC-AUC, MCC | `stage11/*_metrics.csv / .md` | Tables 1–2 |
-| – | `ablation_study.py` | – | CNN → +DWT → +VMD → +GAT → complete framework | `ablation/ablation_results.csv / .md` | – |
+| 1 | `stage01_data_acquisition.py` | 4.1 | Reads PTB-XL or Chapman–Shaoxing (500 Hz, 10 s), maps diagnostic codes to one superclass per record | `stage01/signals.npy`, `meta.npz` | – |
+| 2 | `stage02_dwt_enhancement.py` | 4.2 | DWT (db6, level 6) soft-threshold denoising of every lead | `stage02/signals.npy`, `meta.npz` | Fig. 2 |
+| 3 | `stage03_pan_tompkins.py` | 4.3 | Pan-Tompkins R-peak detection on lead II, RR intervals, beat windows (−0.25 s / +0.40 s) | `stage03/ECG_Stage3_Output.npz` | Fig. 3 |
+| 4 | `stage04_vmd.py` | 4.4 | VMD into K = 5 IMFs (α = 2000) | `stage04/vmd_modes.npy` | Fig. 4 |
+| 5 | `stage05_feature_extraction.py` | 4.5 | Temporal, statistical, frequency, wavelet and nonlinear features | `stage05/ECG_Stage5_Features.csv` | Figs. 5–9 |
+| 6 | `stage06_mrmr.py` | 4.6 | mRMR (mutual information) selection of 15 features on the training split | `stage06/ECG_Stage6_Selected_Features.csv` | Fig. 10 |
+| 7 | `stage07_gat.py` | 4.7 | Builds the feature graph; GAT attention = feature relationships | `stage07/feature_graph_edges.npy`, `gat_attention_edges.csv` | Fig. 11 |
+| 8 | `stage08_classifier.py` | 4.8 | Trains CardioRelXFormer (GAT feature branch + CNN–Transformer) | `stage08/best_model.pt` | Fig. 12 |
+| 9 | `stage09_shap.py` | 4.9 | SHAP for leads, time samples and the 15 ECG features | `stage09/lead_importance.csv`, `feature_importance.csv` | Fig. 13 |
+| 10 | `stage10_prediction.py` | 4.10 | Softmax probabilities, predicted class, ROC curves | `stage10/test_predictions.csv` | Fig. 14 |
+| 11 | `stage11_evaluation.py` | 5.2–5.3 | Precision, recall, specificity, F1, ROC-AUC, MCC | `stage11/*_metrics.csv / .md` | Tables 1–3, 7 |
+| – | `ablation_study.py` | 5.5 | CNN → +DWT → +VMD → +GAT → complete framework | `ablation/ablation_results.csv / .md` | Tables 5–6 |
+| – | `export_split.py` | 5.1 | Record IDs, labels and train/val/test assignment of the cohort | `split_record_ids.csv` | – |
 
 Shared code lives in `ecg_pipeline/` (`common.py`: paths and loading, `data.py`: split and classifier inputs, `models.py`: networks, `train.py`: training and metrics).
 
@@ -63,16 +66,16 @@ On Google Colab, open **`notebooks/CardioRelXFormer_Colab.ipynb`** — it instal
 
 ## 3. Data
 
-Both datasets are open access on PhysioNet:
+No ECG data are stored in this repository. Both databases are open access on PhysioNet under the
+Creative Commons Attribution 4.0 licence and must be downloaded from there:
 
-| Dataset | Download | `--data_dir` points to |
-|---|---|---|
-| PTB-XL v1.0.3 | https://physionet.org/content/ptb-xl/1.0.3/ | folder with `ptbxl_database.csv` |
-| Chapman–Shaoxing 12-lead | https://physionet.org/content/ecg-arrhythmia/1.0.0/ | folder with `WFDBRecords/` |
+| Dataset | Version | DOI | Download | `--data_dir` points to |
+|---|---|---|---|---|
+| PTB-XL (Wagner et al. 2022) | 1.0.3 | [10.13026/kfzx-aw45](https://doi.org/10.13026/kfzx-aw45) | https://physionet.org/content/ptb-xl/1.0.3/ | folder with `ptbxl_database.csv` |
+| Chapman–Shaoxing 12-lead (Zheng et al. 2022) | 1.0.0 | [10.13026/wgex-er52](https://doi.org/10.13026/wgex-er52) | https://physionet.org/content/ecg-arrhythmia/1.0.0/ | folder with `WFDBRecords/` |
 
 ```bash
-wget -r -N -c -np https://physionet.org/files/ptb-xl/1.0.3/
-wget -r -N -c -np https://physionet.org/files/ecg-arrhythmia/1.0.0/
+bash scripts/download_data.sh ./data all        # or: ptbxl / chapman
 ```
 
 **Labels.** PTB-XL: SCP codes → diagnostic superclass (`scp_statements.csv`).
@@ -193,14 +196,18 @@ python stage09_shap.py && python stage10_prediction.py && python stage11_evaluat
 `--model cardiorelxformer` (GAT descriptor branch fused into the classifier) and `ablation_study.py`
 implement the extensions described as future work in the paper.
 
-## 7. Outputs
+## 7. Outputs and where they appear in the paper
 
-| Paper item | File |
-|---|---|
-| Figs. 2–14 | `workdir/stageXX/figures/` |
-| Table 1 – per-class metrics | `workdir/stage11/per_class_metrics.md` |
-| Table 2 – class-wise and average ROC-AUC | `workdir/stage11/per_class_metrics.md`, `overall_metrics.md` |
-| Ablation (future work) | `workdir/ablation/ablation_results.md` |
+| Paper item | Produced by | File |
+|---|---|---|
+| Figs. 2–14 | Stages 2–10 | `workdir/stageXX/figures/` |
+| Table 1 – per-class metrics, PTB-XL | Stage 11 (PTB-XL work folder) | `workdir_ptbxl/stage11/per_class_metrics.md` |
+| Table 2 – per-class metrics, Chapman–Shaoxing | Stage 11 (Chapman work folder) | `workdir_chapman/stage11/per_class_metrics.md` |
+| Table 3 – class-wise and average ROC-AUC | Stage 11 | `stage11/per_class_metrics.md`, `stage11/overall_metrics.md` |
+| Table 4 – comparison with published work | values taken from the cited articles | – |
+| Tables 5–6 – component-wise (ablation) analysis | `ablation_study.py` | `workdir_*/ablation/ablation_results.md` |
+| Table 7 – cross-dataset summary | Stage 11 of both work folders | `stage11/per_class_metrics.md` |
+| Records and split used | `export_split.py` | `workdir_*/split_record_ids.csv` |
 
 ## 8. Repository structure
 
@@ -222,24 +229,57 @@ CardioRelXFormer/
 ├── stage09_shap.py
 ├── stage10_prediction.py
 ├── stage11_evaluation.py
-├── ablation_study.py      # Tables V-VI
+├── ablation_study.py      # Tables 5-6
+├── export_split.py        # record IDs + train/val/test split -> split_record_ids.csv
 ├── run_all.py             # runs a range of stages in order
+├── scripts/download_data.sh
 ├── notebooks/CardioRelXFormer_Colab.ipynb
-└── requirements.txt
+├── requirements.txt
+├── CITATION.cff           # citation metadata (GitHub "Cite this repository")
+├── .zenodo.json           # metadata used by Zenodo when a release is archived
+└── LICENSE                # MIT
 ```
 
-## 9. Citation
+## 9. Data and code availability
+
+* **Code (this repository):** https://github.com/beazmalik18-sys/CardioRelXFormer (version 1.0.0).
+  A copy is submitted with the article as electronic supplementary material and will be deposited
+  in the Royal Society figshare repository (https://rs.figshare.com) on acceptance.
+* **ECG data:** PTB-XL v1.0.3 (https://doi.org/10.13026/kfzx-aw45) and the Chapman–Shaoxing
+  12-lead database v1.0.0 (https://doi.org/10.13026/wgex-er52), both on PhysioNet (CC BY 4.0).
+  The data are not redistributed here.
+* **Cohort and split:** `export_split.py` (run automatically by `run_all.py`) writes the record IDs,
+  superclass labels and train/validation/test assignment of every record used, so the cohort and
+  split can be rebuilt from the PhysioNet downloads. The split is stratified 70/15/15 with seed 42.
+* **Licence:** MIT (see `LICENSE`).
+
+## 10. Citation
+
+If you use this code, please cite the article and the software archive (see `CITATION.cff`):
 
 ```bibtex
-@article{aziz2026cardiorelxformer,
-  title   = {CardioRelXFormer: An Explainable Relational Multi-Domain Framework for
-             Multi-Class ECG-Based Cardiac Disease Classification},
-  author  = {Aziz, Munazza and Alsolai, Hadeel and Faisal, Muhammad and Alabdullah, Bayan and
-             Alhayan, Fatimah and Alonazi, Mohammed and Jalal, Ahmad},
+@article{alqahtani2026cardiorelxformer,
+  title   = {An Explainable Graph Attention-Transformer {AI} Framework for Automated
+             Multi-Class Diagnosis of Cardiovascular Diseases from 12-Lead {ECG}},
+  author  = {Alqahtani, Abdullah and Fatima, Bisma Batool and Alnowaiser, Khaled and
+             Altamimi, Manar Mousa and Alabdullah, Bayan and Alhayan, Fatimah and
+             Waqar, Muhammad and Jalal, Ahmad},
+  journal = {Royal Society Open Science},
+  note    = {Submitted},
   year    = {2026}
+}
+
+@software{cardiorelxformer_code,
+  title   = {CardioRelXFormer},
+  author  = {Alqahtani, Abdullah and Fatima, Bisma Batool and Alnowaiser, Khaled and
+             Altamimi, Manar Mousa and Alabdullah, Bayan and Alhayan, Fatimah and
+             Waqar, Muhammad and Jalal, Ahmad},
+  version = {1.0.0},
+  year    = {2026},
+  url     = {https://github.com/beazmalik18-sys/CardioRelXFormer}
 }
 ```
 
-## 10. Acknowledgements
+## 11. Acknowledgements
 
 PTB-XL (Wagner et al., *Scientific Data* 2020); Chapman–Shaoxing (Zheng et al., *Scientific Data* 2020); `vmdpy`, `PyWavelets`, `PyTorch Geometric`, `SHAP`; ECGFounder weights (PKUDigitalHealth) for the optional baseline.

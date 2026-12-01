@@ -1,0 +1,66 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the article and this software archive."
+title: "CardioRelXFormer: code for 'An Explainable Graph Attention-Transformer AI Framework for Automated Multi-Class Diagnosis of Cardiovascular Diseases from 12-Lead ECG'"
+type: software
+version: 1.0.0
+date-released: 2026-12-01
+license: MIT
+repository-code: "https://github.com/beazmalik18-sys/CardioRelXFormer"
+authors:
+  - family-names: Alqahtani
+    given-names: Abdullah
+  - family-names: Fatima
+    given-names: Bisma Batool
+  - family-names: Alnowaiser
+    given-names: Khaled
+  - family-names: Altamimi
+    given-names: Manar Mousa
+  - family-names: Alabdullah
+    given-names: Bayan
+  - family-names: Alhayan
+    given-names: Fatimah
+  - family-names: Waqar
+    given-names: Muhammad
+    email: mwaqar@ncsu.edu
+  - family-names: Jalal
+    given-names: Ahmad
+    email: ahmadjalal@au.edu.pk
+keywords:
+  - electrocardiogram
+  - ECG classification
+  - graph attention network
+  - transformer
+  - explainable AI
+  - SHAP
+  - PTB-XL
+references:
+  - type: dataset
+    title: "PTB-XL, a large publicly available electrocardiography dataset (version 1.0.3)"
+    authors:
+      - family-names: Wagner
+        given-names: Patrick
+      - family-names: Strodthoff
+        given-names: Nils
+      - family-names: Bousseljot
+        given-names: Ralf-Dieter
+      - family-names: Samek
+        given-names: Wojciech
+      - family-names: Schaeffter
+        given-names: Tobias
+    year: 2022
+    publisher:
+      name: PhysioNet
+    doi: 10.13026/kfzx-aw45
+  - type: dataset
+    title: "A large scale 12-lead electrocardiogram database for arrhythmia study (version 1.0.0)"
+    authors:
+      - family-names: Zheng
+        given-names: Jianwei
+      - family-names: Guo
+        given-names: Hangyuan
+      - family-names: Chu
+        given-names: Huimin
+    year: 2022
+    publisher:
+      name: PhysioNet
+    doi: 10.13026/wgex-er52

@@ -1,0 +1,22 @@
+{
+  "title": "CardioRelXFormer: code for 'An Explainable Graph Attention-Transformer AI Framework for Automated Multi-Class Diagnosis of Cardiovascular Diseases from 12-Lead ECG'",
+  "upload_type": "software",
+  "description": "Python code (11-stage pipeline, models, training, SHAP explanation, evaluation and ablation scripts) supporting the article submitted to Royal Society Open Science (manuscript RSOS-263010). The ECG data are not redistributed; they are downloaded from PhysioNet: PTB-XL v1.0.3 (https://doi.org/10.13026/kfzx-aw45) and the Chapman-Shaoxing 12-lead database v1.0.0 (https://doi.org/10.13026/wgex-er52).",
+  "license": "MIT",
+  "access_right": "open",
+  "creators": [
+    {"name": "Alqahtani, Abdullah", "affiliation": "Najran University"},
+    {"name": "Fatima, Bisma Batool", "affiliation": "Intelligent Media Center, Islamabad"},
+    {"name": "Alnowaiser, Khaled", "affiliation": "Prince Sattam bin Abdulaziz University"},
+    {"name": "Altamimi, Manar Mousa", "affiliation": "Princess Nourah bint Abdulrahman University"},
+    {"name": "Alabdullah, Bayan", "affiliation": "Princess Nourah bint Abdulrahman University"},
+    {"name": "Alhayan, Fatimah", "affiliation": "Princess Nourah bint Abdulrahman University"},
+    {"name": "Waqar, Muhammad", "affiliation": "North Carolina State University"},
+    {"name": "Jalal, Ahmad", "affiliation": "Air University, Islamabad; Korea University"}
+  ],
+  "keywords": ["electrocardiogram", "ECG classification", "graph attention network", "transformer", "explainable AI", "SHAP", "PTB-XL", "Chapman-Shaoxing"],
+  "related_identifiers": [
+    {"identifier": "10.13026/kfzx-aw45", "relation": "requires", "scheme": "doi", "resource_type": "dataset"},
+    {"identifier": "10.13026/wgex-er52", "relation": "requires", "scheme": "doi", "resource_type": "dataset"}
+  ]
+}

@@ -1,5 +1,5 @@
 """
-STAGE 9: EXPLAINABLE AI - SHAP (paper Section 3.9, Eq. 19-20)
+STAGE 9: EXPLAINABLE AI - SHAP (paper Section 4.9, Eq. 19-20)
 shap.GradientExplainer (expected gradients) on the trained Stage 8 model.
 Background = random training records; explained = class-balanced sample of test records.
 

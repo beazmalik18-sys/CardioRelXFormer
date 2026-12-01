@@ -1,5 +1,5 @@
 """
-ABLATION STUDY (paper Section 4.5)
+ABLATION STUDY (paper Section 5.5, Tables 5-6)
 Adds the framework components one at a time and trains/evaluates each variant on the same
 split, with the same training settings as Stage 8:
 

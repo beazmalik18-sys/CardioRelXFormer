@@ -1,5 +1,5 @@
 """
-STAGE 1: ECG DATA ACQUISITION (paper Section 3.1)
+STAGE 1: ECG DATA ACQUISITION (paper Section 4.1)
 Reads the raw 12-lead recordings (500 Hz, 10 s) and gives every record one of the five
 diagnostic superclasses: NORM, MI, STTC, CD, HYP.
 
