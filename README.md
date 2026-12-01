@@ -54,7 +54,7 @@ Shared code lives in `ecg_pipeline/` (`common.py`: paths, data loading; `models.
 Python 3.10+ is recommended. A GPU is strongly recommended for Stage 8–9.
 
 ```bash
-git clone https://github.com/<your-username>/CardioRelXFormer.git
+git clone https://github.com/beazmalik18-sys/CardioRelXFormer.git
 cd CardioRelXFormer
 pip install -r requirements.txt
 ```
